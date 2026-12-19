@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Reclaim
+Comment=Find and safely clean disk junk
+Exec=reclaim
+Icon=drive-harddisk
+Terminal=false
+Type=Application
+Categories=System;Utility;
+Keywords=disk;space;clean;cache;storage;node_modules;snap;

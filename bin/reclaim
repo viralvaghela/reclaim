@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run Reclaim from a checkout or an install folder. No arguments opens the app.
+here="$(dirname "$(readlink -f "$0")")"
+exec /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from reclaim.__main__ import main; sys.argv[0]="reclaim"; sys.exit(main())' "$here/.." "$@"

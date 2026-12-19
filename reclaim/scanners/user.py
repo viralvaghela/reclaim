@@ -1,0 +1,279 @@
+"""Junk inside the home folder: developer caches, project build folders,
+Docker leftovers, Android emulators, trash and thumbnails."""
+from __future__ import annotations
+
+import glob
+import os
+import shutil
+from concurrent.futures import ThreadPoolExecutor
+
+from .. import parsers as P
+from ..model import (CAT_CACHES, CAT_CONTAINERS, CAT_EMULATORS, CAT_PERSONAL,
+                     CAT_PROJECTS, Action, Item, Safety)
+from ..util import ago, days_since, disk_usage, last_activity, run, tilde
+
+STALE_DAYS = 30
+AVD_STALE_DAYS = 90
+MAX_DEPTH = 8
+
+S, R = Safety.SAFE, Safety.REVIEW
+
+# (id, path relative to home, title, safety, what it is, how to get it back)
+CACHES = [
+    ("pip", ".cache/pip", "pip download cache", S,
+     "Python packages pip downloaded before, kept to speed up future installs.", "pip downloads them again when needed."),
+    ("uv", ".cache/uv", "uv cache", S,
+     "Package cache for the uv Python tool.", "uv downloads packages again when needed."),
+    ("npm", ".npm/_cacache", "npm cache", S,
+     "JavaScript packages npm downloaded before.", "npm downloads them again when needed."),
+    ("yarn", ".cache/yarn", "Yarn cache", S,
+     "JavaScript packages Yarn downloaded before.", "Yarn downloads them again when needed."),
+    ("yarn-berry", ".yarn/berry/cache", "Yarn (Berry) cache", S,
+     "JavaScript packages Yarn downloaded before.", "Yarn downloads them again when needed."),
+    ("go-build", ".cache/go-build", "Go build cache", S,
+     "Compiled Go packages, reused to speed up builds.", "Rebuilt automatically on the next build."),
+    ("cargo-cache", ".cargo/registry/cache", "Cargo downloaded crates", S,
+     "Rust crates Cargo downloaded before.", "Cargo downloads them again when needed."),
+    ("cargo-src", ".cargo/registry/src", "Cargo unpacked crate sources", S,
+     "Unpacked copies of downloaded Rust crates.", "Unpacked again automatically on the next build."),
+    ("gradle", ".gradle/caches", "Gradle caches", S,
+     "Downloaded dependencies and build caches for Gradle/Android builds.", "Gradle downloads them again on the next build."),
+    ("ccache", ".cache/ccache", "ccache compiler cache", S,
+     "Cached C/C++ compilation results.", "Rebuilt automatically."),
+    ("node-gyp", ".cache/node-gyp", "node-gyp headers", S,
+     "Node.js headers used to build native modules.", "Downloaded again when needed."),
+    ("electron", ".cache/electron", "Electron downloads", S,
+     "Electron runtime downloads used by JavaScript projects.", "Downloaded again when needed."),
+    ("pre-commit", ".cache/pre-commit", "pre-commit hook environments", S,
+     "Environments for git pre-commit hooks.", "Recreated on the next commit."),
+    ("maven", ".m2/repository", "Maven local repository", R,
+     "Java libraries downloaded by Maven.", "Downloaded again on the next build. Offline builds will fail until then."),
+    ("huggingface", ".cache/huggingface", "Hugging Face models & datasets", R,
+     "AI models and datasets downloaded by Python libraries. Often many GB.", "Downloaded again on next use, which can be a large download."),
+    ("torch", ".cache/torch", "PyTorch model downloads", R,
+     "Pretrained models downloaded by PyTorch.", "Downloaded again on next use."),
+    ("playwright", ".cache/ms-playwright", "Playwright browsers", R,
+     "Browser builds used for automated web testing.", "Run: npx playwright install"),
+]
+
+
+def scan_caches(ctx):
+    home = ctx.home
+    def one(spec):
+        cid, rel, title, safety, why, restore = spec
+        path = os.path.join(home, rel)
+        if not os.path.isdir(path) or os.path.islink(path):
+            return None
+        return Item(
+            id=f"cache:{cid}", category=CAT_CACHES, title=title, size=disk_usage(path),
+            safety=safety, preselect=safety is S, why=why, restore=restore,
+            where=tilde(path, home), action=Action("empty_dirs", paths=[path]),
+        )
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        items = [i for i in ex.map(one, CACHES) if i]
+    return items, []
+
+
+# ---- project build folders ----------------------------------------------------
+
+RECREATE_FILES = ("requirements.txt", "pyproject.toml", "setup.py", "Pipfile", "uv.lock", "poetry.lock")
+
+
+def _inside_installed_app(project_dir: str) -> bool:
+    """Electron and similar apps ship their dependencies inside the app
+    (.../resources/app/node_modules). Deleting those breaks the app."""
+    parts = project_dir.split(os.sep)
+    return "resources" in parts[:-1] or os.path.basename(project_dir) == "resources"
+
+
+def find_project_junk(home: str, max_depth: int = MAX_DEPTH, excluded=lambda p: False) -> list[tuple[str, str, str]]:
+    """Walk home (skipping hidden folders) -> [(kind, junk_path, project_dir)].
+
+    kind: node (node_modules next to package.json), rust (target next to
+    Cargo.toml) or venv (folder containing pyvenv.cfg). Never follows symlinks.
+    """
+    found = []
+    try:
+        home_dev = os.stat(home).st_dev
+    except OSError:
+        return found
+    stack = [(home, 0)]
+    while stack:
+        d, depth = stack.pop()
+        try:
+            with os.scandir(d) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        names = {e.name for e in entries}
+        for e in entries:
+            try:
+                if not e.is_dir(follow_symlinks=False):
+                    continue
+            except OSError:
+                continue
+            n = e.name
+            if excluded(e.path):
+                continue
+            if n == "node_modules":
+                if "package.json" in names and not _inside_installed_app(d):
+                    found.append(("node", e.path, d))
+                continue
+            if n == "target" and "Cargo.toml" in names:
+                found.append(("rust", e.path, d))
+                continue
+            if os.path.isfile(os.path.join(e.path, "pyvenv.cfg")):
+                found.append(("venv", e.path, d))
+                continue
+            if n.startswith(".") or (d == home and n == "snap"):
+                continue
+            try:
+                same_fs = e.stat(follow_symlinks=False).st_dev == home_dev
+            except OSError:
+                continue
+            if same_fs and depth + 1 < max_depth:
+                stack.append((e.path, depth + 1))
+    return found
+
+
+JS_LOCKFILES = ("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock")
+
+
+def _has_lockfile(project: str, home: str, levels: int = 4) -> bool:
+    """Lockfile in the project or a parent folder (monorepos keep it at the root)."""
+    d = project
+    for _ in range(levels + 1):
+        if any(os.path.exists(os.path.join(d, f)) for f in JS_LOCKFILES):
+            return True
+        if os.path.exists(os.path.join(d, ".git")) or d == home or d == os.path.dirname(d):
+            return False
+        d = os.path.dirname(d)
+    return False
+
+
+def _project_item(home: str, kind: str, path: str, project: str, stale_days: int = STALE_DAYS) -> Item:
+    last = last_activity(project)
+    stale = days_since(last) >= stale_days
+    pname = os.path.basename(project) or project
+    where = f"{tilde(path, home)} · project last touched {ago(last)}"
+    if kind == "node":
+        has_lock = _has_lockfile(project, home)
+        return Item(
+            id=f"node:{path}", category=CAT_PROJECTS, title=f"node_modules in {pname}",
+            size=disk_usage(path), safety=R, preselect=stale and has_lock, where=where,
+            why="Installed JavaScript dependencies for this project.",
+            restore="Run npm install (or yarn / pnpm install) in the project folder"
+                    + ("." if has_lock else ". There's no lockfile, so you may get different versions. Check before deleting."),
+            action=Action("delete_paths", paths=[path]),
+        )
+    if kind == "rust":
+        return Item(
+            id=f"rust:{path}", category=CAT_PROJECTS, title=f"Rust build output in {pname}",
+            size=disk_usage(path), safety=R, preselect=stale, where=where,
+            why="Compiled files from cargo build. Usually the biggest folder in a Rust project.",
+            restore="Run cargo build in the project folder.",
+            action=Action("delete_paths", paths=[path]),
+        )
+    recreatable = any(os.path.exists(os.path.join(project, f)) for f in RECREATE_FILES)
+    return Item(
+        id=f"venv:{path}", category=CAT_PROJECTS,
+        title=f"Python environment {os.path.basename(path)} in {pname}",
+        size=disk_usage(path), safety=R, preselect=stale and recreatable, where=where,
+        why="Installed Python packages for this project.",
+        restore=("Recreate it with python3 -m venv and reinstall from the project's requirements file."
+                 if recreatable else
+                 "No requirements file found, so you'd have to remember what was installed. Check before deleting."),
+        action=Action("delete_paths", paths=[path]),
+    )
+
+
+def scan_projects(ctx):
+    home = ctx.home
+    found = find_project_junk(home, excluded=ctx.excluded)
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        items = list(ex.map(lambda f: _project_item(home, *f, stale_days=ctx.stale_days), found))
+    return items, []
+
+
+# ---- docker -------------------------------------------------------------------
+
+def scan_docker(ctx):
+    home = ctx.home
+    if not shutil.which("docker"):
+        return [], []
+    rc, out, err = run(["docker", "system", "df", "--format", "{{json .}}"], timeout=60)
+    if rc != 0:
+        if "permission denied" in err.lower():
+            return [], ["Docker: Reclaim isn't allowed to talk to Docker, so Docker wasn't checked. "
+                        "You can run 'sudo docker system df' to see what's reclaimable."]
+        return [], ["Docker: not running, so it wasn't checked."]
+    df = P.parse_docker_df(out)
+    specs = [
+        ("Build Cache", "docker:build-cache", "Docker build cache", S,
+         "Intermediate layers from docker build.", "Rebuilt on the next docker build (slower first build).",
+         ["docker", "builder", "prune", "-f"]),
+        ("Containers", "docker:containers", "Stopped Docker containers", R,
+         "Containers that have exited. Files written inside them are lost when removed.",
+         "Start a new container from the same image.", ["docker", "container", "prune", "-f"]),
+        ("Images", "docker:images", "Unused Docker images", R,
+         "Images that no container uses.", "docker pull or docker build them again.",
+         ["docker", "image", "prune", "-a", "-f"]),
+    ]
+    items = [Item(id=iid, category=CAT_CONTAINERS, title=title, size=df.get(t, 0), safety=safety,
+                  location="/var/lib/docker",
+                  preselect=safety is S, why=why, restore=restore, action=Action("command", argv=argv))
+             for t, iid, title, safety, why, restore, argv in specs]
+    return items, ["Docker volumes are never touched: they hold data."]
+
+
+# ---- android ------------------------------------------------------------------
+
+def scan_android(ctx):
+    home = ctx.home
+    avd_root = os.path.join(home, ".android", "avd")
+    items = []
+    for ini in sorted(glob.glob(os.path.join(avd_root, "*.ini"))):
+        name = os.path.basename(ini)[:-4]
+        avd = os.path.join(avd_root, name + ".avd")
+        if not os.path.isdir(avd) or os.path.islink(avd):
+            continue
+        last = last_activity(avd)
+        items.append(Item(
+            id=f"avd:{name}", category=CAT_EMULATORS, title=f"Emulator {name.replace('_', ' ')}",
+            size=disk_usage(avd), safety=R, preselect=days_since(last) >= ctx.avd_stale_days,
+            where=f"{tilde(avd, home)} · last used {ago(last)}",
+            why="An Android virtual device: its disk image, snapshots and settings.",
+            restore="Create a new one in Android Studio's Device Manager. Apps and data inside it are lost.",
+            action=Action("delete_paths", paths=[avd, ini]),
+        ))
+    return items, []
+
+
+# ---- trash & thumbnails --------------------------------------------------------
+
+def scan_personal(ctx):
+    home = ctx.home
+    items = []
+    trash = os.path.join(home, ".local", "share", "Trash")
+    parts = [os.path.join(trash, p) for p in ("files", "info", "expunged")]
+    size = sum(disk_usage(p) for p in parts if os.path.isdir(p))
+    if size:
+        items.append(Item(
+            id="trash", category=CAT_PERSONAL, title="Trash", size=size, safety=R,
+            why="Files you deleted. They stay in the Trash until it's emptied.",
+            restore="Can't be restored after emptying. Check the Trash first.",
+            where=tilde(trash, home), action=Action("empty_dirs", paths=[p for p in parts if os.path.isdir(p)]),
+        ))
+    thumbs = os.path.join(home, ".cache", "thumbnails")
+    if os.path.isdir(thumbs):
+        items.append(Item(
+            id="thumbnails", category=CAT_PERSONAL, title="Thumbnail cache", size=disk_usage(thumbs),
+            safety=S, preselect=True,
+            why="Preview images of your files, including files that no longer exist.",
+            restore="The file manager recreates them as you browse.",
+            where=tilde(thumbs, home), action=Action("empty_dirs", paths=[thumbs]),
+        ))
+    return items, []
+
+
+SCANNERS = [scan_caches, scan_projects, scan_docker, scan_android, scan_personal]
