@@ -11,6 +11,8 @@ tools quietly pile up, explains every item, and only removes what's safe.
 
 <sub>▶ <a href="docs/media/reclaim-trailer.mp4">Watch the 72-second trailer</a> (made from the real app UI)</sub>
 
+Made by **[Viral Vaghela](https://github.com/viralvaghela)** · Instagram [**@Viral_Codes**](https://instagram.com/Viral_Codes)
+
 ![MIT](https://img.shields.io/badge/license-MIT-6ee7b7) ![Ubuntu 24.04+](https://img.shields.io/badge/Ubuntu-24.04%2B-E95420) ![GTK 4](https://img.shields.io/badge/GTK-4%20%2B%20libadwaita-4a86cf) ![Python 3](https://img.shields.io/badge/Python-3-3776ab) ![No network](https://img.shields.io/badge/network-none-555)
 
 </div>
@@ -192,6 +194,15 @@ reclaim/
 - Replace duplicates with reflinks on Btrfs/XFS: frees the space and keeps every path
 - Duplicate folders, similar videos and same-music detection
 - Disk health (SMART) on the drive chip
+
+## Credits
+
+Reclaim is created and maintained by **Viral Vaghela**.
+
+- GitHub: [@viralvaghela](https://github.com/viralvaghela) · repository: [github.com/viralvaghela/reclaim](https://github.com/viralvaghela/reclaim)
+- Instagram: [@Viral_Codes](https://instagram.com/Viral_Codes)
+
+Found it useful? Star the repo, and share the trailer.
 
 ## License
 

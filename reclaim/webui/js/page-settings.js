@@ -49,7 +49,7 @@ R.pages.settings = {
 
       <div class="pg-t">About</div>
       <div class="boxed">
-        <div class="pr">${R.LOGO.replace('class="logo"', 'style="width:36px;height:36px;flex:none"')}<div class="tx"><div class="t">Reclaim ${R.esc(info.version)}</div><div class="d">Open source under the MIT licence · ${R.esc(info.distro)}${info.sandbox ? ' · <span style="color:var(--c-review)">test mode</span>' : ''}</div></div></div>
+        <div class="pr">${R.LOGO.replace('class="logo"', 'style="width:36px;height:36px;flex:none"')}<div class="tx"><div class="t">Reclaim ${R.esc(info.version)}</div><div class="d">Made by Viral Vaghela · github.com/viralvaghela/reclaim · Instagram @Viral_Codes</div><div class="d">Open source under the MIT licence · ${R.esc(info.distro)}${info.sandbox ? ' · <span style="color:var(--c-review)">test mode</span>' : ''}</div></div></div>
         <div class="pr"><div class="tx"><div class="t">How Reclaim keeps you safe</div><div class="d" style="line-height:1.55">Files are only removed inside your home folder, never under .ssh, .gnupg or keyrings, never by following a shortcut, and never inside installed apps. Large files, duplicates, similar photos, clutter and installers go to the Trash. Browser data is only touched while that browser is closed, and history is cleared without losing bookmarks. System items go through a helper that can only do a short list of fixed operations and checks each one against the live system first.</div></div></div>
         <div class="pr"><div class="tx"><div class="t">Keyboard shortcuts</div><div class="d">Ctrl K search · Ctrl R scan · Alt 1–5 switch tabs · Ctrl , settings · ↑↓ move · Space mark · Enter details · Ctrl A mark all</div></div></div>
       </div>
