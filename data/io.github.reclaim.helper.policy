@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Reclaim</vendor>
+  <vendor_url>https://github.com/viralvaghela/reclaim</vendor_url>
+  <icon_name>io.github.reclaim.Reclaim</icon_name>
+  <action id="io.github.reclaim.helper">
+    <description>Clean system files with Reclaim</description>
+    <message>Authentication is required to clean system files (old app versions, unused packages, logs)</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/reclaim/reclaim-helper</annotate>
+  </action>
+</policyconfig>

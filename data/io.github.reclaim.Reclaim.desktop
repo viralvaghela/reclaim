@@ -1,9 +1,11 @@
 [Desktop Entry]
 Name=Reclaim
 Comment=Find and safely clean disk junk
+GenericName=Disk Cleaner
+StartupWMClass=io.github.reclaim.Reclaim
 Exec=reclaim
-Icon=drive-harddisk
+Icon=io.github.reclaim.Reclaim
 Terminal=false
 Type=Application
-Categories=System;Utility;
+Categories=System;Filesystem;
 Keywords=disk;space;clean;cache;storage;node_modules;snap;

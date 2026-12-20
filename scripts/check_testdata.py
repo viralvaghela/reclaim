@@ -48,7 +48,12 @@ must_survive = [
     J("Pictures/Trip/sunset-small.jpg"), J("Documents/todo-empty.txt"),
 ]
 
-bad = [f"still there: {p}" for p in must_be_gone if os.path.lexists(p)]
+# The master copy must still have everything a clean is expected to remove; otherwise a
+# "removed" check would pass for things that never existed.
+backup = os.path.join(os.path.dirname(home), "backup")
+bad = [f"FIXTURE MISSING in backup (rebuild with make_testdata.py --force): {os.path.relpath(p, home)}"
+       for p in must_be_gone if os.path.isdir(backup) and not os.path.lexists(os.path.join(backup, os.path.relpath(p, home)))]
+bad += [f"still there: {p}" for p in must_be_gone if os.path.lexists(p)]
 bad += [f"MISSING:     {p}" for p in must_survive if not os.path.lexists(p)]
 if not os.path.isfile(J("code/trap/node_modules/important.txt")):
     bad.append("MISSING:     symlink target Documents/important.txt via trap")

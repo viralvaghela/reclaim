@@ -15,6 +15,8 @@ import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
+from .util import IGNORE_MARKER
+
 # ---- clutter ---------------------------------------------------------------------------
 
 SKIP_DIRS = {"node_modules", "target", "__pycache__", "site-packages", "snap", "Templates", "venv", ".venv"}
@@ -58,7 +60,7 @@ def find_clutter(home: str, excluded=lambda p: False, limit: int = 5000) -> dict
                 entries = list(it)
         except OSError:
             return False
-        if depth > 0 and any(e.name in PROJECT_MARKERS for e in entries):
+        if depth > 0 and any(e.name in PROJECT_MARKERS or e.name == IGNORE_MARKER for e in entries):
             return False  # empty folders and files inside projects are usually intentional
         empty, empty_children = True, []
         for e in entries:
@@ -165,6 +167,9 @@ def dhash(path: str) -> tuple[int, int, int] | None:
 
 def _image_files(home: str, min_bytes: int, cancelled):
     for dirpath, dirnames, filenames in os.walk(home):
+        if IGNORE_MARKER in filenames:
+            dirnames[:] = []
+            continue
         if cancelled():
             return
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in IMAGE_SKIP]

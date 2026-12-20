@@ -16,6 +16,15 @@ from .util import UnsafePath, empty_dir, guard_running, remove, run, running_pro
 MIN_SIZE = 1024 * 1024  # don't bother listing anything under 1 MiB
 
 HELPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "helper.py")
+# Installed from the .deb: a root-owned helper with its own polkit action (a clearer password prompt).
+INSTALLED_HELPER = "/usr/libexec/reclaim/reclaim-helper"
+INSTALLED_ROOT = "/usr/lib/reclaim/"
+
+
+def helper_argv() -> list[str]:
+    if os.path.abspath(__file__).startswith(INSTALLED_ROOT) and os.path.exists(INSTALLED_HELPER):
+        return ["pkexec", INSTALLED_HELPER]
+    return ["pkexec", SYSTEM_PYTHON, "-I", HELPER]
 SYSTEM_PYTHON = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable
 
 
@@ -121,7 +130,7 @@ def _clean_root(items: list[Item]) -> list[Outcome]:
     """All root operations go through one pkexec call, so one password prompt."""
     ops = [i.action.root_op for i in items]
     try:
-        p = subprocess.run(["pkexec", SYSTEM_PYTHON, "-I", HELPER], input=json.dumps(ops),
+        p = subprocess.run(helper_argv(), input=json.dumps(ops),
                            capture_output=True, text=True, timeout=3600)
     except (OSError, subprocess.TimeoutExpired) as e:
         return [Outcome(i, False, str(e)) for i in items]

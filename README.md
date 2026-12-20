@@ -121,16 +121,31 @@ A rough guide, based on each project's documentation; the other tools do plenty 
 | Explains every item and how to get it back | – | – | – | – | **✓** |
 | Safe pre-selection, Trash for personal files | partly | – | – | partly | **✓** |
 
-## Install & run
+## Install
 
-Needs Ubuntu 24.04+ with Python 3, GTK and WebKitGTK, all installed by default. It uses GTK 4 + libadwaita +
-WebKit 6.0 when `gir1.2-webkit-6.0` is installed, and otherwise GTK 3 + WebKit2 4.1.
+**One click:** download `reclaim_0.2.0_all.deb` from the
+[latest release](https://github.com/viralvaghela/reclaim/releases/latest) and double-click it. App Center opens
+with an **Install** button. Or from a terminal:
+
+```sh
+sudo apt install ./reclaim_0.2.0_all.deb     # installs dependencies too
+reclaim                                      # or open Reclaim from the app menu
+sudo apt remove reclaim                      # uninstall
+```
+
+Needs Ubuntu 24.04 or newer (Python 3, GTK 4, libadwaita and WebKitGTK 6.0, all from the Ubuntu archive).
+
+**From source:**
 
 ```sh
 git clone https://github.com/viralvaghela/reclaim.git && cd reclaim
-bin/reclaim                      # open the app
-scripts/install-local.sh         # install to ~/.local (adds an app menu entry)
+bin/reclaim                      # run without installing
+scripts/install-local.sh         # or install just for you, in ~/.local (adds an app menu entry)
 ```
+
+**Build the .deb yourself:** `packaging/build-deb.sh` writes `dist/reclaim_<version>_all.deb`.
+
+To keep Reclaim out of a folder (test fixtures, backups), put an empty `.reclaim-ignore` file in it.
 
 ### Command line
 

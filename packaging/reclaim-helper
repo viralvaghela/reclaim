@@ -1,0 +1,7 @@
+#!/usr/bin/python3 -I
+# Reclaim's root helper, installed by the .deb. Started only through pkexec
+# (polkit action io.github.reclaim.helper). See /usr/lib/reclaim/reclaim/helper.py.
+import sys
+sys.path.insert(0, "/usr/lib/reclaim")
+from reclaim.helper import main  # noqa: E402
+sys.exit(main())

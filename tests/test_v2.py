@@ -333,3 +333,19 @@ def test_simulated_uninstall_in_test_mode(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="would also remove ubuntu-desktop"):
         api.uninstall_app("apt", "bar")
     assert not any(c[0] in ("pkexec", "apt") or "-y" in c for c in calls)  # nothing real ran
+
+
+def test_ignore_marker_keeps_folders_out_of_every_scan(tmp_path):
+    from reclaim import storage
+    from reclaim.scanners.user import find_project_junk
+    home = str(tmp_path)
+    for base in ("code", "fixtures/code"):
+        touch(os.path.join(home, base, "app/package.json"), text="{}")
+        touch(os.path.join(home, base, "app/node_modules/x/a.js"), 10)
+        os.makedirs(os.path.join(home, base, "app/empty/sub"))
+    touch(os.path.join(home, "fixtures/.reclaim-ignore"), text="")
+    touch(os.path.join(home, "fixtures/big.bin"), 3 * 1024 * 1024)
+    found = [os.path.relpath(p, home) for _k, p, _d in find_project_junk(home)]
+    assert found == ["code/app/node_modules"]
+    assert not any("fixtures" in f["path"] for f in storage.large_files(home, 1024 * 1024))
+    assert not any("fixtures" in x["path"] for k in ("empty_dirs", "empty_files", "broken_links") for x in finders.find_clutter(home)[k])

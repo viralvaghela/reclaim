@@ -9,4 +9,5 @@ cp -r "$src/reclaim" "$src/bin" "$dest/"
 find "$dest" -name __pycache__ -prune -exec rm -rf {} +
 ln -sf "$dest/bin/reclaim" "$HOME/.local/bin/reclaim"
 cp "$src/data/io.github.reclaim.Reclaim.desktop" "$HOME/.local/share/applications/"
+install -Dm644 "$src/data/io.github.reclaim.Reclaim.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/io.github.reclaim.Reclaim.svg"
 echo "Installed. Run 'reclaim' or open Reclaim from the app menu."

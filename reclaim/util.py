@@ -9,6 +9,9 @@ import time
 
 ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
 
+# A folder containing this file (and everything below it) is never scanned.
+IGNORE_MARKER = ".reclaim-ignore"
+
 # Never delete inside these, whatever a scanner says.
 PROTECTED = (".ssh", ".gnupg", ".password-store", ".local/share/keyrings", ".pki")
 

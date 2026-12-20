@@ -362,6 +362,9 @@ def main():
         if os.path.exists(d):
             subprocess.run(["chmod", "-R", "u+w", d], check=True)
             shutil.rmtree(d)
+    os.makedirs(root, exist_ok=True)
+    with open(os.path.join(root, ".reclaim-ignore"), "w") as f:
+        f.write("Fake data for testing Reclaim. Reclaim never scans folders that contain this file.\n")
     build(backup)
     save_times(backup, os.path.join(root, "times.json"))
     subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "reset_testdata.sh")], check=True)

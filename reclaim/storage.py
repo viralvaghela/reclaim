@@ -10,7 +10,7 @@ import time
 import urllib.parse
 from collections import defaultdict
 
-from .util import check_deletable, run
+from .util import IGNORE_MARKER, check_deletable, run
 
 REAL_FS = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "vfat", "exfat", "ntfs", "ntfs3",
            "fuseblk", "zfs", "jfs", "bcachefs", "reiserfs"}
@@ -163,9 +163,18 @@ def file_type(name: str) -> str:
     return "other"
 
 
+def _marker_files(home: str) -> list[str]:
+    rc, out, _ = run(["find", home, "-xdev", "-name", IGNORE_MARKER, "-type", "f", "-print0"], timeout=300)
+    return [p for p in out.split("\0") if p]
+
+
 def large_files(home: str, min_bytes: int, limit: int = 400) -> list[dict]:
+    ignored = [os.path.dirname(p) for p in _marker_files(home)]
+    prune = []
+    for d in ignored:
+        prune += ["-not", "-path", d + "/*"]
     rc, out, _ = run(["find", home, "-xdev", "-type", "f", "-size", f"+{max(1, min_bytes // 1024)}k",
-                      "-not", "-path", os.path.join(home, ".local/share/Trash") + "/*",
+                      "-not", "-path", os.path.join(home, ".local/share/Trash") + "/*", *prune,
                       "-printf", r"%s\0%b\0%A@\0%T@\0%p\0"], timeout=900)
     f = out.split("\0")
     files = []
@@ -190,6 +199,9 @@ SKIP_DIRS = {"node_modules", "target", "__pycache__", ".git", "site-packages", "
 
 def _candidate_files(home: str, min_bytes: int, cancelled):
     for dirpath, dirnames, filenames in os.walk(home):
+        if IGNORE_MARKER in filenames:
+            dirnames[:] = []
+            continue
         if cancelled():
             return
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.reclaim.Reclaim</id>
+  <name>Reclaim</name>
+  <summary>Find and safely clean disk junk</summary>
+  <developer id="io.github.viralvaghela"><name>Viral Vaghela</name></developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <url type="homepage">https://github.com/viralvaghela/reclaim</url>
+  <url type="bugtracker">https://github.com/viralvaghela/reclaim/issues</url>
+  <launchable type="desktop-id">io.github.reclaim.Reclaim.desktop</launchable>
+  <description>
+    <p>Reclaim finds the gigabytes your system and your tools quietly pile up: old snap versions, old kernels,
+    logs, browser and app caches, developer caches, forgotten node_modules and virtualenvs, Docker leftovers
+    and Android emulators.</p>
+    <p>Every item says what it is, why it's safe, and how to get it back. Only safe items are pre-selected,
+    personal files go to the Trash, and system cleanup runs through a small helper with a fixed list of checked
+    operations.</p>
+    <p>Also included: duplicate files, similar photos, empty folders and broken links, an uninstaller for snap,
+    Flatpak, apt and AppImage apps, and a startup apps manager.</p>
+  </description>
+  <screenshots>
+    <screenshot type="default"><image>https://raw.githubusercontent.com/viralvaghela/reclaim/main/docs/screenshots/clean.png</image></screenshot>
+    <screenshot><image>https://raw.githubusercontent.com/viralvaghela/reclaim/main/docs/screenshots/category.png</image></screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.2.0" date="2026-12-20"/></releases>
+</component>

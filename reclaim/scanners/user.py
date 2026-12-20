@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from .. import parsers as P
 from ..model import (CAT_CACHES, CAT_CONTAINERS, CAT_EMULATORS, CAT_PERSONAL,
                      CAT_PROJECTS, Action, Item, Safety)
-from ..util import ago, days_since, disk_usage, last_activity, run, tilde
+from ..util import IGNORE_MARKER, ago, days_since, disk_usage, last_activity, run, tilde
 
 STALE_DAYS = 30
 AVD_STALE_DAYS = 90
@@ -169,6 +169,8 @@ def find_project_junk(home: str, max_depth: int = MAX_DEPTH, excluded=lambda p: 
         except OSError:
             continue
         names = {e.name for e in entries}
+        if IGNORE_MARKER in names:
+            continue  # the user (or a test fixture) asked Reclaim to stay out
         for e in entries:
             try:
                 if not e.is_dir(follow_symlinks=False):
