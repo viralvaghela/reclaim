@@ -341,6 +341,7 @@ def scan_personal(ctx):
     if not ctx.sandbox:
         items += _other_drive_trash(home)
     items += _old_installers(home, ctx.stale_days)
+    items += _old_downloads(home)
     return items, []
 
 
@@ -398,3 +399,37 @@ def _old_installers(home: str, stale_days: int) -> list[Item]:
 
 
 SCANNERS = [scan_caches, scan_projects, scan_docker, scan_android, scan_personal]
+
+
+OLD_DOWNLOAD_DAYS = 90
+
+
+def _old_downloads(home: str, days: int = OLD_DOWNLOAD_DAYS) -> list[Item]:
+    """Files in Downloads not opened or changed for months (installers are listed separately).
+    Review only; they go to the Trash."""
+    dl = os.path.join(home, "Downloads")
+    found = []
+    try:
+        entries = list(os.scandir(dl))
+    except OSError:
+        return []
+    for e in entries:
+        if not e.is_file(follow_symlinks=False) or e.name.startswith(".") or e.name.lower().endswith(INSTALLER_EXTS):
+            continue
+        try:
+            st = e.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if days_since(max(st.st_atime, st.st_mtime)) >= days:
+            found.append((e.path, st.st_blocks * 512))
+    if not found:
+        return []
+    found.sort(key=lambda f: -f[1])
+    return [Item(
+        id="old-downloads", category=CAT_PERSONAL, title=f"Old downloads ({len(found)})",
+        size=sum(f[1] for f in found), safety=R, preselect=False,
+        why=f"Files in Downloads you haven't opened or changed for {days}+ days. Usually things you needed once.",
+        restore="They go to the Trash, so you can restore them from Files until you empty it.",
+        where=f"{tilde(dl, home)} · not opened in {days // 30}+ months",
+        contents=[os.path.basename(f[0]) for f in found], action=Action("trash_paths", paths=[f[0] for f in found]),
+    )]

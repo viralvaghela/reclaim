@@ -48,9 +48,48 @@ def _device_models() -> dict[str, dict]:
     return result
 
 
+def parse_udisks_health(objects: dict) -> dict[str, dict]:
+    """udisks2 managed objects -> {"/dev/xxx": {ok, temp_c, hours, warnings}} for every block
+    device (partitions included) whose drive reports SMART data."""
+    drives = {}
+    for path, ifs in objects.items():
+        nvme, ata = ifs.get("org.freedesktop.UDisks2.NVMe.Controller"), ifs.get("org.freedesktop.UDisks2.Drive.Ata")
+        if nvme and nvme.get("SmartUpdated"):
+            warn = [str(w) for w in nvme.get("SmartCriticalWarning", [])]
+            t = nvme.get("SmartTemperature") or 0
+            drives[path] = {"ok": not warn, "warnings": warn, "temp_c": round(t - 273.15) if t else None,
+                            "hours": nvme.get("SmartPowerOnHours")}
+        elif ata and ata.get("SmartSupported") and ata.get("SmartEnabled") and ata.get("SmartUpdated"):
+            t = ata.get("SmartTemperature") or 0
+            bad = bool(ata.get("SmartFailing")) or (ata.get("SmartNumAttributesFailing") or 0) > 0
+            drives[path] = {"ok": not bad, "warnings": ["SMART reports the drive is failing"] if bad else [],
+                            "temp_c": round(t - 273.15) if t else None,
+                            "hours": (ata.get("SmartPowerOnSeconds") or 0) // 3600 or None}
+    out = {}
+    for path, ifs in objects.items():
+        b = ifs.get("org.freedesktop.UDisks2.Block")
+        if b and b.get("Drive") in drives:
+            dev = bytes(b.get("Device", b"")).rstrip(b"\0").decode(errors="replace")
+            if dev:
+                out[dev] = drives[b["Drive"]]
+    return out
+
+
+def drive_health() -> dict[str, dict]:
+    try:
+        from gi.repository import Gio
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        r = bus.call_sync("org.freedesktop.UDisks2", "/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager",
+                          "GetManagedObjects", None, None, Gio.DBusCallFlags.NONE, 3000, None)
+        return parse_udisks_health(r.unpack()[0])
+    except Exception:
+        return {}
+
+
 def disks(home: str) -> list[dict]:
     """Mounted real filesystems with usage, the system and home drives first."""
     models = _device_models()
+    health = drive_health()
     seen, out = set(), []
     try:
         lines = open("/proc/mounts").read().splitlines()
@@ -82,6 +121,7 @@ def disks(home: str) -> list[dict]:
             "total": total, "free": free, "used": total - st.f_bfree * st.f_frsize,
             "model": info.get("model", ""), "kind": info.get("kind", ""),
             "has_home": mdev == home_dev, "st_dev": mdev,
+            "health": health.get(os.path.realpath(dev)) or health.get(dev),
         })
     out.sort(key=lambda d: (d["mount"] != "/", not d["has_home"], d["mount"]))
     return out

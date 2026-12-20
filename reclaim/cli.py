@@ -136,6 +136,38 @@ def cmd_notify(args) -> int:
     return 0
 
 
+def low_disk(free: int, total: int, pct: int) -> bool:
+    return total > 0 and free / total * 100 < pct
+
+
+def cmd_watch(args) -> int:
+    """Run hourly by the low-space guard: warn (at most once a day) when the home drive
+    drops below the threshold. Reads disk usage only; never scans or deletes."""
+    import os
+    import time
+    from . import settings as settings_mod, storage
+    home = os.path.abspath(args.home or os.path.expanduser("~"))
+    s = settings_mod.load(home)
+    d = next((d for d in storage.disks(home) if d["has_home"]), None)
+    if not d or not low_disk(d["free"], d["total"], s["low_disk_pct"]):
+        return 0
+    state = os.path.join(home, ".local", "share", "reclaim", "watch.json")
+    try:
+        last = json.load(open(state)).get("t", 0)
+    except (OSError, ValueError):
+        last = 0
+    if time.time() - last < 86400:
+        return 0
+    os.makedirs(os.path.dirname(state), exist_ok=True)
+    json.dump({"t": time.time()}, open(state, "w"))
+    if _notify(f"Only {human(d['free'])} left on {d['label']}",
+               "Reclaim can show you what's safe to clean before you run out of space.") == "open":
+        import subprocess
+        subprocess.Popen([os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "reclaim")],
+                         start_new_session=True)
+    return 0
+
+
 def _notify(title: str, body: str, actions: bool = True) -> str:
     import subprocess
     argv = ["notify-send", "-a", "Reclaim", "-i", "drive-harddisk"]
@@ -161,5 +193,6 @@ def main(argv=None) -> int:
     c.add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
     n = sub.add_parser("notify", help="notify if enough can be freed (used by the weekly reminder)")
     n.add_argument("--auto-clean", action="store_true", help="also clean regenerated caches (as the setting does)")
+    sub.add_parser("watch", help="warn if the home drive is low on space (used by the low-space guard)")
     args = ap.parse_args(argv)
-    return {"scan": cmd_scan, "clean": cmd_clean, "notify": cmd_notify}[args.cmd](args)
+    return {"scan": cmd_scan, "clean": cmd_clean, "notify": cmd_notify, "watch": cmd_watch}[args.cmd](args)

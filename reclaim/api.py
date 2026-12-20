@@ -21,10 +21,11 @@ EXPOSED = {
     "info", "get_settings", "set_settings", "disks", "scan", "clean", "ignore", "unignore",
     "storage", "large_files", "duplicates", "cancel_duplicates", "trash", "show_in_files",
     "history", "set_reminder", "apps", "uninstall_app", "remove_leftovers",
-    "clutter", "similar_images", "cancel_similar", "thumbnails", "startup", "set_startup", "remove_startup",
+    "clutter", "similar_images", "cancel_similar", "set_low_disk_alert", "thumbnails", "startup", "set_startup", "remove_startup",
 }
 
 REMINDER_UNIT = "reclaim-reminder"
+WATCH_UNIT = "reclaim-watch"
 
 
 def _distro() -> str:
@@ -80,10 +81,14 @@ class Api:
             d["disk"] = storage.disk_of(i.location, disk_list)
             items.append(d)
         home_disk = next((d for d in disk_list if d["has_home"]), disk_list[0] if disk_list else None)
+        cats: dict[str, int] = {}
+        for i in res.items:
+            cats[i.category] = cats.get(i.category, 0) + i.size
+        grew = history.growth(history.load(self.home)["snapshots"], cats)
         if home_disk:
             history.add_snapshot(self.home, home_disk["free"], home_disk["total"], res.total,
-                                 sum(i.size for i in res.items if i.preselect))
-        return {"items": items, "notes": res.notes, "scanned_at": time.time(),
+                                 sum(i.size for i in res.items if i.preselect), cats=cats)
+        return {"items": items, "notes": res.notes, "scanned_at": time.time(), "growth": grew,
                 "disks": [{k: v for k, v in d.items() if k != "st_dev"} for d in disk_list]}
 
     def clean(self, ids: list[str]) -> dict:
@@ -312,27 +317,32 @@ class Api:
     def history(self) -> dict:
         return history.load(self.home)
 
-    def set_reminder(self, enabled: bool) -> dict:
+    def _timer(self, unit: str, desc: str, calendar: str, command: str, enabled: bool) -> None:
         if self.sandbox:
-            raise ValueError("reminders are disabled in test mode")
+            raise ValueError("schedules are disabled in test mode")
         unit_dir = os.path.join(self.home, ".config", "systemd", "user")
         launcher = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "reclaim")
         if enabled:
             os.makedirs(unit_dir, exist_ok=True)
-            with open(os.path.join(unit_dir, REMINDER_UNIT + ".service"), "w") as f:
-                f.write(f"[Unit]\nDescription=Reclaim disk space reminder\n\n[Service]\nType=oneshot\n"
-                        f"ExecStart={launcher} notify\n")
-            with open(os.path.join(unit_dir, REMINDER_UNIT + ".timer"), "w") as f:
-                f.write("[Unit]\nDescription=Weekly Reclaim disk space check\n\n[Timer]\n"
-                        "OnCalendar=weekly\nPersistent=true\nRandomizedDelaySec=1h\n\n"
-                        "[Install]\nWantedBy=timers.target\n")
+            with open(os.path.join(unit_dir, unit + ".service"), "w") as f:
+                f.write(f"[Unit]\nDescription={desc}\n\n[Service]\nType=oneshot\nExecStart={launcher} {command}\n")
+            with open(os.path.join(unit_dir, unit + ".timer"), "w") as f:
+                f.write(f"[Unit]\nDescription={desc}\n\n[Timer]\nOnCalendar={calendar}\nPersistent=true\n"
+                        "RandomizedDelaySec=5m\n\n[Install]\nWantedBy=timers.target\n")
             run(["systemctl", "--user", "daemon-reload"])
-            rc, _, err = run(["systemctl", "--user", "enable", "--now", REMINDER_UNIT + ".timer"])
+            rc, _, err = run(["systemctl", "--user", "enable", "--now", unit + ".timer"])
+            if rc != 0:
+                raise RuntimeError(err.strip() or f"couldn't enable {unit}")
         else:
-            rc, _, err = run(["systemctl", "--user", "disable", "--now", REMINDER_UNIT + ".timer"])
-        if rc != 0 and enabled:
-            raise RuntimeError(err.strip() or "couldn't enable the reminder")
+            run(["systemctl", "--user", "disable", "--now", unit + ".timer"])
+
+    def set_reminder(self, enabled: bool) -> dict:
+        self._timer(REMINDER_UNIT, "Weekly Reclaim disk space check", "weekly", "notify", enabled)
         return self.set_settings({"reminder": enabled})
+
+    def set_low_disk_alert(self, enabled: bool) -> dict:
+        self._timer(WATCH_UNIT, "Reclaim low disk space guard", "hourly", "watch", enabled)
+        return self.set_settings({"low_disk_alert": enabled})
 
     # ---- dispatch ---------------------------------------------------------------
 

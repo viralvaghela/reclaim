@@ -43,6 +43,9 @@ R.pages.settings = {
         <div class="pr"><div class="tx"><div class="t">Weekly check</div><div class="d">${info.reminder_available ? 'Checks once a week in the background and notifies you. Never deletes anything on its own.' : 'Not available in test mode'}</div></div>
           <button class="sw ${s.reminder ? 'on' : ''}" id="s-rem" ${info.reminder_available ? '' : 'disabled'}></button></div>
         <div class="pr"><div class="tx"><div class="t">Notify when at least</div><div class="d">can be freed safely</div></div><button class="btn sm" id="s-gb">${s.reminder_gb} GB${R.icon('chevron', 's')}</button></div>
+        <div class="pr"><div class="tx"><div class="t">Warn me before space runs out</div><div class="d">${info.reminder_available ? 'Checks every hour and notifies you (at most once a day) when your home drive has less free space than this.' : 'Not available in test mode'}</div></div>
+          <button class="btn sm" id="s-lowpct" ${info.reminder_available ? '' : 'disabled'}>${s.low_disk_pct}% free${R.icon('chevron', 's')}</button>
+          <button class="sw ${s.low_disk_alert ? 'on' : ''}" id="s-low" ${info.reminder_available ? '' : 'disabled'}></button></div>
         <div class="pr"><div class="tx"><div class="t">Clean caches automatically</div><div class="d">${info.reminder_available ? 'During the weekly check, empty caches that rebuild themselves (developer, browser and app caches, never while that browser or app is open). Nothing that needs your password, no project folders, no personal files.' : 'Not available in test mode'}</div></div>
           <button class="sw ${s.auto_clean ? 'on' : ''}" id="s-auto" ${info.reminder_available ? '' : 'disabled'}></button></div>
       </div>
@@ -75,6 +78,12 @@ R.pages.settings = {
       try { R.state.settings = await R.rpc('set_reminder', { enabled: !s.reminder }); if (!R.state.settings.reminder && R.state.settings.auto_clean) R.state.settings = await R.rpc('set_settings', { values: { auto_clean: false } }); R.toast(R.state.settings.reminder ? 'Weekly check is on' : 'Weekly check is off'); } catch (e) { R.toast(e.message, 'err'); }
       this.render(root);
     };
+    R.$('#s-low', root).onclick = async () => {
+      try { R.state.settings = await R.rpc('set_low_disk_alert', { enabled: !s.low_disk_alert }); R.toast(R.state.settings.low_disk_alert ? 'You\'ll be warned before space runs out' : 'Low-space warning is off'); }
+      catch (e) { R.toast(e.message, 'err'); }
+      this.render(root);
+    };
+    R.$('#s-lowpct', root).onclick = e => R.dropdown(e.currentTarget, [5, 10, 15, 20].map(v => [v, v + '% free']), s.low_disk_pct, v => save({ low_disk_pct: v }));
     R.$('#s-auto', root).onclick = async () => {
       try {
         if (!s.auto_clean && !s.reminder) R.state.settings = await R.rpc('set_reminder', { enabled: true });

@@ -72,7 +72,11 @@ R.pages.clean = {
   drawHero(stage) {
     const scan = R.state.scan, k = n => { const p = R.fmt.parts(n); return `${p.v}<small>${p.u}</small>`; };
     const disk = scan ? (scan.disks.find(d => d.has_home) || scan.disks[0]) : (R.state.disks || [])[0];
-    const driveChip = d => d ? `<div class="drive">${R.icon('drive')}<span><b style="color:var(--t1)">${R.fmt.size(d.free)}</b> free on ${R.esc(d.label)}</span>
+    const health = d => !d || !d.health ? '' : d.health.ok
+      ? ` <span class="t3" data-tip="${R.esc(`Drive health: no problems reported${d.health.hours ? ` · ${R.fmt.int(d.health.hours)} hours powered on` : ''}`)}">· <span style="color:var(--c-safe)">Healthy</span>${d.health.temp_c ? ` · ${d.health.temp_c}°C` : ''}</span>`
+      : ` <span style="color:var(--c-danger)" data-tip="${R.esc(d.health.warnings.join(', ') || 'The drive reports a problem')}">· ${R.icon('warn', 's')} Drive problem: back up your files</span>`;
+    const growth = g => !g || !g.items.length ? '' : `<div class="t3 sm" style="margin-top:14px">Since ${R.fmt.date(g.since)}: ${g.items.map(([c, v]) => `<b style="color:${R.cat(c).hex}">${R.esc(c)}</b> +${R.fmt.size(v)}`).join(' · ')}</div>`;
+    const driveChip = d => d ? `<div class="drive">${R.icon('drive')}<span><b style="color:var(--t1)">${R.fmt.size(d.free)}</b> free on ${R.esc(d.label)}${health(d)}</span>
       <div class="meter"><i style="width:${((d.total - d.free) / d.total * 100).toFixed(1)}%;background:var(--t3)"></i></div></div>` : '';
     let html;
     if (!scan) {
@@ -99,7 +103,7 @@ R.pages.clean = {
       html = `<div class="eyebrow">Ready to clean</div><div class="big" id="cl-big">${k(selSize)}</div>
         <div class="lead">Selected out of <b>${R.fmt.size(total)}</b> found. Open a category below, or touch the planet, to choose what goes.</div>
         <div class="cta"><button class="btn primary xl" id="cl-go" ${sel.length ? '' : 'disabled'}>${R.icon('broom')}Clean ${R.fmt.size(selSize)}</button>
-          <button class="btn xl pill" id="cl-rescan">Scan again</button></div>${driveChip(disk)}`;
+          <button class="btn xl pill" id="cl-rescan">Scan again</button></div>${driveChip(disk)}${growth(scan.growth)}`;
     }
     stage.innerHTML = `<div class="phero">${html}</div>`;
     const on = (id, fn) => { const b = R.$('#' + id, stage); b && (b.onclick = fn); };

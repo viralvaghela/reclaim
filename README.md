@@ -58,7 +58,7 @@ and **one wrong `rm -rf` can take your files with it**.
 | Project build folders | `node_modules`, Rust `target/`, Python virtualenvs, with "last touched" dates |
 | Containers | Docker build cache, stopped containers, unused images (never volumes) |
 | Android emulators | AVDs, with "last used" dates |
-| Trash & thumbnails | Trash on every drive, installers left in Downloads (to the Trash), thumbnails |
+| Trash & thumbnails | Trash on every drive, installers and old downloads (to the Trash), thumbnails |
 | Privacy | Browser history (Firefox history cleared **without losing bookmarks**), cookies, the recent files list. Never pre-selected |
 
 ## Everything else your disk needs
@@ -75,6 +75,10 @@ and **one wrong `rm -rf` can take your files with it**.
   needs are marked System. Data left behind by removed apps shows up as leftovers.
 - **Startup apps**: turn login apps on or off. System entries get a per-user override, and the system
   file is never changed.
+- **Drive health**: each drive's SMART status and temperature, read through udisks (no password needed),
+  with a clear warning to back up if a drive reports problems.
+- **Growth insights**: what grew since last week, e.g. "Developer caches +3.2 GB".
+- **Low-space guard**: an optional hourly check that warns you before Ubuntu's "Low Disk Space" does.
 - **History**: free space over time and what each cleanup freed.
 - **Schedule**: a weekly check that notifies you, plus optional automatic cleaning of caches that
   rebuild themselves.
@@ -123,12 +127,12 @@ A rough guide, based on each project's documentation; the other tools do plenty 
 
 ## Install
 
-**One click:** download `reclaim_0.2.0_all.deb` from the
+**One click:** download `reclaim_1.0.0_all.deb` from the
 [latest release](https://github.com/viralvaghela/reclaim/releases/latest) and double-click it. App Center opens
 with an **Install** button. Or from a terminal:
 
 ```sh
-sudo apt install ./reclaim_0.2.0_all.deb     # installs dependencies too
+sudo apt install ./reclaim_1.0.0_all.deb     # installs dependencies too
 reclaim                                      # or open Reclaim from the app menu
 sudo apt remove reclaim                      # uninstall
 ```
