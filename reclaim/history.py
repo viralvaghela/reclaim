@@ -35,11 +35,14 @@ def _save(home: str, data: dict) -> None:
     os.replace(tmp, p)
 
 
-def add_snapshot(home: str, free: int, total: int, reclaimable: int, safe: int, now: float | None = None) -> None:
+def add_snapshot(home: str, free: int, total: int, reclaimable: int, safe: int, now: float | None = None,
+                 cats: dict | None = None) -> None:
     """One point per hour at most: a newer scan within the hour replaces the last point."""
     now = now or time.time()
     snap = {"t": int(now), "free": int(free), "total": int(total),
             "reclaimable": int(reclaimable), "safe": int(safe)}
+    if cats:
+        snap["cats"] = {k: int(v) for k, v in cats.items()}
     with _lock:
         data = load(home)
         s = data["snapshots"]
@@ -58,3 +61,17 @@ def add_cleanup(home: str, freed: int, items: list[str], kind: str = "cleanup", 
                                  "count": len(items), "items": items[:50]})
         data["cleanups"] = data["cleanups"][-MAX_CLEANUPS:]
         _save(home, data)
+
+
+def growth(snapshots: list[dict], cats: dict, now: float | None = None, min_days: float = 7,
+           min_bytes: int = 100_000_000, top: int = 3) -> dict | None:
+    """What grew since a snapshot at least min_days old (the newest such, else the oldest
+    with category data): {"since": t, "items": [[category, delta_bytes], ...]}."""
+    now = now or time.time()
+    old = [s for s in snapshots if s.get("cats") and now - s.get("t", now) >= min_days * 86400]
+    base = old[-1] if old else next((s for s in snapshots if s.get("cats") and now - s.get("t", now) >= 86400), None)
+    if not base:
+        return None
+    deltas = [[c, int(v - base["cats"].get(c, 0))] for c, v in cats.items()]
+    deltas = sorted([d for d in deltas if d[1] >= min_bytes], key=lambda d: -d[1])[:top]
+    return {"since": base["t"], "items": deltas} if deltas else None

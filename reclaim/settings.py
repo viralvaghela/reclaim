@@ -20,11 +20,13 @@ DEFAULTS = {
     "reminder": False,
     "reminder_gb": 5,
     "auto_clean": False,
+    "low_disk_alert": False,
+    "low_disk_pct": 10,
 }
 
 _INT_RANGES = {
     "stale_days": (1, 3650), "avd_stale_days": (1, 3650),
-    "large_min_mb": (1, 1_000_000), "dup_min_mb": (0, 1_000_000), "reminder_gb": (1, 10_000),
+    "large_min_mb": (1, 1_000_000), "dup_min_mb": (0, 1_000_000), "reminder_gb": (1, 10_000), "low_disk_pct": (2, 50),
 }
 
 
@@ -40,7 +42,7 @@ def validate(values: dict, base: dict | None = None) -> dict:
             continue
         if k == "theme" and v in THEMES or k == "accent" and v in ACCENTS:
             out[k] = v
-        elif k in ("reduce_motion", "reminder", "auto_clean") and isinstance(v, bool):
+        elif k in ("reduce_motion", "reminder", "auto_clean", "low_disk_alert") and isinstance(v, bool):
             out[k] = v
         elif k in _INT_RANGES and isinstance(v, (int, float)) and not isinstance(v, bool):
             lo, hi = _INT_RANGES[k]

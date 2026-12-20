@@ -349,3 +349,44 @@ def test_ignore_marker_keeps_folders_out_of_every_scan(tmp_path):
     assert found == ["code/app/node_modules"]
     assert not any("fixtures" in f["path"] for f in storage.large_files(home, 1024 * 1024))
     assert not any("fixtures" in x["path"] for k in ("empty_dirs", "empty_files", "broken_links") for x in finders.find_clutter(home)[k])
+
+
+# ---- v1.0 ------------------------------------------------------------------------------------
+
+def test_udisks_health_parsing():
+    from reclaim.storage import parse_udisks_health
+    objs = {
+        "/d/nvme": {"org.freedesktop.UDisks2.NVMe.Controller": {"SmartUpdated": 1, "SmartCriticalWarning": [],
+                                                                  "SmartTemperature": 314, "SmartPowerOnHours": 2490}},
+        "/d/sata": {"org.freedesktop.UDisks2.Drive.Ata": {"SmartSupported": True, "SmartEnabled": True, "SmartUpdated": 1,
+                                                            "SmartFailing": True, "SmartTemperature": 0}},
+        "/b/p1": {"org.freedesktop.UDisks2.Block": {"Drive": "/d/nvme", "Device": b"/dev/nvme0n1p2\0"}},
+        "/b/s1": {"org.freedesktop.UDisks2.Block": {"Drive": "/d/sata", "Device": b"/dev/sda1\0"}},
+        "/b/x": {"org.freedesktop.UDisks2.Block": {"Drive": "/", "Device": b"/dev/loop0\0"}},
+    }
+    h = parse_udisks_health(objs)
+    assert h["/dev/nvme0n1p2"] == {"ok": True, "warnings": [], "temp_c": 41, "hours": 2490}
+    assert h["/dev/sda1"]["ok"] is False and h["/dev/sda1"]["temp_c"] is None
+    assert "/dev/loop0" not in h
+
+
+def test_growth_since_last_week():
+    from reclaim import history
+    now = 1_800_000_000
+    snaps = [{"t": now - 20 * 86400, "cats": {"A": 1e9}}, {"t": now - 8 * 86400, "cats": {"A": 2e9, "B": 5e9}},
+             {"t": now - 86400, "cats": {"A": 9e9}}]
+    g = history.growth(snaps, {"A": 3.5e9, "B": 5.05e9, "C": 4e8}, now=now)
+    assert g["since"] == now - 8 * 86400 and g["items"] == [["A", 1_500_000_000], ["C", 400_000_000]]
+    assert history.growth([{"t": now - 3600, "cats": {"A": 1}}], {"A": 9e9}, now=now) is None
+
+
+def test_low_disk_threshold_and_old_downloads(tmp_path):
+    from reclaim.scanners.user import _old_downloads
+    assert cli.low_disk(9, 100, 10) and not cli.low_disk(10, 100, 10) and not cli.low_disk(5, 0, 10)
+    dl = tmp_path / "Downloads"; dl.mkdir()
+    for n in ("old.zip", "new.pdf", "setup.deb"):
+        (dl / n).write_bytes(b"x" * 5000)
+    os.utime(dl / "old.zip", (1, 1)); os.utime(dl / "setup.deb", (1, 1))
+    it = _old_downloads(str(tmp_path))
+    assert len(it) == 1 and it[0].contents == ["old.zip"] and not it[0].preselect and it[0].action.kind == "trash_paths"
+    assert settings.validate({"low_disk_pct": 99})["low_disk_pct"] == 50
