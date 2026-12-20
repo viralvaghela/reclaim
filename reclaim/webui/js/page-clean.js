@@ -93,7 +93,7 @@ R.pages.clean = {
       html = `<div class="eyebrow">${R.icon('check', 's')}${r.failed ? `Done, with ${r.failed} problem${r.failed > 1 ? 's' : ''}` : 'All done'}</div>
         <div class="big" id="cl-big" style="color:var(--accent)">${k(r.freed)}</div>
         <div class="lead">freed${disk ? `. <b>${R.esc(disk.label)}</b> now has <b>${R.fmt.size(disk.free)}</b> free` : ''}.${r.failed ? ` ${r.failed} item${r.failed > 1 ? 's' : ''} couldn't be removed.` : ''}</div>
-        <div class="cta"><button class="btn primary xl" id="cl-ok">Done</button>${r.failed ? '<button class="btn xl pill" id="cl-why">See problems</button>' : ''}</div>`;
+        <div class="cta"><button class="btn primary xl" id="cl-ok">Done</button>${r.freed ? `<button class="btn xl pill" id="cl-share">${R.icon('external')}Share card</button>` : ''}${r.failed ? '<button class="btn xl pill" id="cl-why">See problems</button>' : ''}</div>`;
     } else if (!scan.items.length) {
       html = `<div class="eyebrow">${R.icon('check', 's')}All clean</div><div class="big">0<small>B</small></div>
         <div class="lead">Nothing worth removing right now. Check back in a few weeks, or turn on the weekly check in Settings.</div>
@@ -111,6 +111,7 @@ R.pages.clean = {
     on('cl-rescan', () => R.runScan());
     on('cl-ok', () => { this.phase = 'ready'; this.draw(); });
     on('cl-why', () => this.showProblems());
+    on('cl-share', () => R.shareCard(this.result).catch(e => R.toast(e.message, 'err')));
   },
 
   drawTiles() {
@@ -287,7 +288,9 @@ R.pages.clean = {
     off();
     await planetDone;
     const failed = (res.outcomes || []).filter(o => !o.ok);
-    this.result = { freed: res.freed, failed: failed.length + (res.error ? 1 : 0), problems: res.error ? [{ title: 'Cleanup', message: res.error }] : failed };
+    const cats = {};
+    (res.outcomes || []).filter(o => o.ok).forEach(o => { const it = its.find(i => i.id === o.id); if (it) cats[it.category] = (cats[it.category] || 0) + it.size; });
+    this.result = { cats, freed: res.freed, failed: failed.length + (res.error ? 1 : 0), problems: res.error ? [{ title: 'Cleanup', message: res.error }] : failed };
     // refresh numbers in the background before showing the result
     try { R.state.disks = await R.rpc('disks'); if (R.state.scan) R.state.scan.disks = R.state.disks; } catch (e) { /* keep old numbers */ }
     this.phase = 'done';

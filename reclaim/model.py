@@ -24,6 +24,11 @@ CAT_PERSONAL = "Trash & thumbnails"
 CAT_BROWSERS = "Browser & app caches"
 CAT_PRIVACY = "Privacy"
 
+# Short names for the command line (reclaim clean --category caches)
+CATEGORY_KEYS = {"apps": CAT_APPS, "packages": CAT_PACKAGES, "logs": CAT_LOGS, "browsers": CAT_BROWSERS,
+                 "caches": CAT_CACHES, "projects": CAT_PROJECTS, "containers": CAT_CONTAINERS,
+                 "emulators": CAT_EMULATORS, "personal": CAT_PERSONAL, "privacy": CAT_PRIVACY}
+
 CATEGORY_ORDER = [
     CAT_APPS, CAT_PACKAGES, CAT_LOGS, CAT_BROWSERS, CAT_CACHES,
     CAT_PROJECTS, CAT_CONTAINERS, CAT_EMULATORS, CAT_PERSONAL, CAT_PRIVACY,

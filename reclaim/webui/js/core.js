@@ -217,3 +217,47 @@ R.listKeys = (container, { rows, getCur, setCur, toggle, open }) => {
     const el = rows()[getCur()]; el && el.scrollIntoView({ block: 'nearest' });
   });
 };
+
+/* ---- share card: a 1200x630 image of what was freed, saved to ~/Pictures ------------------- */
+R.shareCard = async ({ freed, cats = {} }) => {
+  let allTime = 0;
+  try { const h = R.state.history || await R.rpc('history'); allTime = h.cleanups.reduce((a, c) => a + c.freed, 0); } catch (e) { /* optional */ }
+  const W = 1200, H = 630, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), font = getComputedStyle(document.body).fontFamily;
+  x.fillStyle = '#05100d'; x.fillRect(0, 0, W, H);
+  const g = x.createRadialGradient(930, 330, 20, 930, 330, 420); g.addColorStop(0, 'rgba(110,231,183,.35)'); g.addColorStop(1, 'rgba(110,231,183,0)');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const list = Object.entries(cats).sort((a, b) => b[1] - a[1]);
+  const total = list.reduce((a, [, v]) => a + v, 0) || 1;
+  for (let i = 0; i < 2600; i++) {                       // a little dust planet, coloured by what was freed
+    const t = Math.acos(1 - 2 * rnd()), p = rnd() * 6.283, r = 190, z = Math.sin(t) * Math.sin(p);
+    if (z < -0.1) continue;
+    let k = rnd() * total, col = '#6ee7b7';
+    for (const [cat, v] of list) { if ((k -= v) <= 0) { col = R.cat(cat).hex; break; } }
+    x.globalAlpha = 0.35 + 0.65 * Math.max(0, z); x.fillStyle = rnd() < .3 ? '#6ee7b7' : col;
+    x.beginPath(); x.arc(930 + r * Math.sin(t) * Math.cos(p), 330 + r * Math.cos(t), 2.2, 0, 6.283); x.fill();
+  }
+  x.globalAlpha = 1;
+  x.fillStyle = '#6ee7b7'; x.font = `700 22px ${font}`; x.fillText('I JUST RECLAIMED', 80, 150);
+  const [v, u] = R.fmt.size(freed).split(' ');
+  x.fillStyle = '#eef5f3'; x.font = `800 150px ${font}`; x.fillText(v, 74, 290);
+  const vw = x.measureText(v).width; x.fillStyle = '#9fb3ad'; x.font = `700 64px ${font}`; x.fillText(u, 92 + vw, 290);
+  x.fillStyle = '#9fb3ad'; x.font = `500 26px ${font}`; x.fillText('of disk space on my Linux machine', 80, 340);
+  list.slice(0, 4).forEach(([cat, val], i) => {
+    const y = 418 + i * 36;
+    x.fillStyle = R.cat(cat).hex; x.beginPath(); x.arc(88, y - 8, 7, 0, 6.283); x.fill();
+    x.fillStyle = '#dbe7e3'; x.font = `600 22px ${font}`; x.fillText(cat, 106, y);
+    x.fillStyle = '#9fb3ad'; x.font = `600 22px ${font}`; x.fillText(R.fmt.size(val), 470, y);
+  });
+  x.fillStyle = 'rgba(255,255,255,.08)'; x.fillRect(0, H - 70, W, 70);
+  x.fillStyle = '#6ee7b7'; x.beginPath(); x.arc(102, H - 35, 16, 0, 6.283); x.fill();
+  x.fillStyle = '#eef5f3'; x.font = `700 24px ${font}`; x.fillText('Reclaim', 130, H - 27);
+  x.fillStyle = '#9fb3ad'; x.font = `500 20px ${font}`;
+  x.fillText('free & open-source disk cleaner for Ubuntu · github.com/viralvaghela/reclaim', 240, H - 28);
+  if (allTime > freed) { x.fillStyle = '#6ee7b7'; x.font = `600 20px ${font}`; x.fillText(`${R.fmt.size(allTime)} reclaimed in total`, 80, 372); }
+  const res = await R.rpc('save_card', { data: c.toDataURL('image/png') });
+  R.toast('Share card saved to Pictures');
+  R.showInFiles(res.path);
+  return res.path;
+};

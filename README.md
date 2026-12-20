@@ -82,6 +82,8 @@ and **one wrong `rm -rf` can take your files with it**.
 - **History**: free space over time and what each cleanup freed.
 - **Schedule**: a weekly check that notifies you, plus optional automatic cleaning of caches that
   rebuild themselves.
+- **Share your cleanup**: after cleaning, one click saves a 1200×630 card ("I just reclaimed 43.4 GB") to
+  Pictures, ready for X, Reddit or LinkedIn.
 - **Search everything** with Ctrl K: pages, actions, items, files and apps.
 
 | | |
@@ -127,6 +129,12 @@ A rough guide, based on each project's documentation; the other tools do plenty 
 
 ## Install
 
+**One line:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/viralvaghela/reclaim/main/install.sh | sh
+```
+
 **One click:** download `reclaim_1.0.0_all.deb` from the
 [latest release](https://github.com/viralvaghela/reclaim/releases/latest) and double-click it. App Center opens
 with an **Install** button. Or from a terminal:
@@ -156,6 +164,7 @@ To keep Reclaim out of a folder (test fixtures, backups), put an empty `.reclaim
 ```sh
 bin/reclaim scan                         # list what can be cleaned
 bin/reclaim clean --selected             # clean the pre-selected items
+bin/reclaim clean --category caches browsers   # just developer and browser caches
 bin/reclaim clean --id cache:npm trash   # clean specific items
 bin/reclaim notify                       # what the weekly check runs (cleans only if auto-clean is on)
 ```

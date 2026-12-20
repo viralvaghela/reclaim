@@ -21,24 +21,42 @@ def _scan(args):
     return engine.scan(args.home, sandbox=args.home is not None)
 
 
-def print_scan(res) -> None:
+COLORS = {"apps": 117, "packages": 183, "logs": 218, "browsers": 217, "caches": 122, "projects": 222,
+          "containers": 153, "emulators": 216, "personal": 252, "privacy": 147}
+
+
+def print_scan(res, color: bool | None = None) -> None:
+    from .model import CATEGORY_KEYS
+    color = sys.stdout.isatty() if color is None else color
+    key_of = {v: k for k, v in CATEGORY_KEYS.items()}
+    c = (lambda code, t: f"\033[38;5;{code}m{t}\033[0m") if color else (lambda code, t: t)
+    b = (lambda t: f"\033[1m{t}\033[0m") if color else (lambda t: t)
+    d = (lambda t: f"\033[2m{t}\033[0m") if color else (lambda t: t)
+    totals: dict[str, int] = {}
+    for i in res.items:
+        totals[i.category] = totals.get(i.category, 0) + i.size
+    top = max(totals.values(), default=1)
+    print()
+    for cat, total in sorted(totals.items(), key=lambda x: -x[1]):    # the overview: one bar per category
+        k = key_of.get(cat, "")
+        bar = "█" * max(1, round(total / top * 30))
+        print(f"  {c(COLORS.get(k, 250), bar):<{30 + (14 if color else 0)}}  {b(f'{human(total):>9}')}  {cat} {d('(' + k + ')')}")
     cat = None
     for i in res.items:
         if i.category != cat:
             cat = i.category
-            total = sum(x.size for x in res.items if x.category == cat)
-            print(f"\n== {cat}  ({human(total)})")
-        mark = "[x]" if i.preselect else "[ ]"
-        flags = (" REVIEW" if i.safety is Safety.REVIEW else "") + (" (password)" if i.needs_root else "")
+            print(f"\n{c(COLORS.get(key_of.get(cat, ''), 250), '●')} {b(cat)}  {d(human(totals[cat]))}")
+        mark = c(122, "[x]") if i.preselect else "[ ]"
+        flags = (" " + c(222, "REVIEW") if i.safety is Safety.REVIEW else "") + (" " + d("(password)") if i.needs_root else "")
         print(f" {mark} {human(i.size):>9}  {i.title}{flags}")
         if i.where:
-            print(f"               {i.where}")
-        print(f"               id: {i.id}")
+            print(d(f"               {i.where}"))
+        print(d(f"               id: {i.id}"))
     for n in res.notes:
-        print(f"\nnote: {n}")
+        print(d(f"\nnote: {n}"))
     sel = sum(i.size for i in res.items if i.preselect)
-    print(f"\nFound {human(res.total)} in {len(res.items)} items. "
-          f"Pre-selected [x]: {human(sel)}.")
+    print(f"\nFound {b(human(res.total))} in {len(res.items)} items. Pre-selected [x]: {c(122, b(human(sel)))}.")
+    print(d("Clean them with: reclaim clean --selected   (or --category caches, --id ID ...)"))
 
 
 def cmd_scan(args) -> int:
@@ -60,10 +78,18 @@ def cmd_clean(args) -> int:
         if missing:
             print(f"not found (run 'reclaim scan' for ids): {', '.join(sorted(missing))}", file=sys.stderr)
             return 2
+    elif args.category:
+        from .model import CATEGORY_KEYS
+        bad = [k for k in args.category if k not in CATEGORY_KEYS]
+        if bad:
+            print(f"unknown category: {', '.join(bad)} (choose from {', '.join(CATEGORY_KEYS)})", file=sys.stderr)
+            return 2
+        cats = {CATEGORY_KEYS[k] for k in args.category}
+        items = [i for i in res.items if i.category in cats and (i.preselect or args.all)]
     elif args.selected:
         items = [i for i in res.items if i.preselect]
     else:
-        print("say what to clean: --selected (the [x] items) or --id ID ...", file=sys.stderr)
+        print("say what to clean: --selected (the [x] items), --category NAME ... or --id ID ...", file=sys.stderr)
         return 2
     if not items:
         print("Nothing to clean.")
@@ -189,6 +215,9 @@ def main(argv=None) -> int:
     c = sub.add_parser("clean", help="clean items")
     c.add_argument("--selected", action="store_true", help="clean the pre-selected [x] items")
     c.add_argument("--id", nargs="+", help="clean these item ids")
+    c.add_argument("--category", nargs="+", metavar="NAME", help="clean the pre-selected items of these categories "
+                   "(apps, packages, logs, browsers, caches, projects, containers, emulators, personal, privacy)")
+    c.add_argument("--all", action="store_true", help="with --category: include review items too")
     c.add_argument("--dry-run", action="store_true")
     c.add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
     n = sub.add_parser("notify", help="notify if enough can be freed (used by the weekly reminder)")

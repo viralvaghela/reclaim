@@ -390,3 +390,16 @@ def test_low_disk_threshold_and_old_downloads(tmp_path):
     it = _old_downloads(str(tmp_path))
     assert len(it) == 1 and it[0].contents == ["old.zip"] and not it[0].preselect and it[0].action.kind == "trash_paths"
     assert settings.validate({"low_disk_pct": 99})["low_disk_pct"] == 50
+
+
+def test_save_card_and_cli_categories(tmp_path):
+    import base64
+    from reclaim.model import CATEGORY_KEYS, CATEGORY_ORDER
+    api = Api(str(tmp_path), sandbox=True)
+    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 20
+    path = api.save_card("data:image/png;base64," + base64.b64encode(png).decode())["path"]
+    assert path.startswith(str(tmp_path / "Pictures")) and open(path, "rb").read() == png
+    for bad in ("data:image/png;base64,AAAA", "data:text/html;base64,PGI+", "../../x"):
+        with pytest.raises(ValueError):
+            api.save_card(bad)
+    assert set(CATEGORY_KEYS.values()) == set(CATEGORY_ORDER)

@@ -21,7 +21,7 @@ EXPOSED = {
     "info", "get_settings", "set_settings", "disks", "scan", "clean", "ignore", "unignore",
     "storage", "large_files", "duplicates", "cancel_duplicates", "trash", "show_in_files",
     "history", "set_reminder", "apps", "uninstall_app", "remove_leftovers",
-    "clutter", "similar_images", "cancel_similar", "set_low_disk_alert", "thumbnails", "startup", "set_startup", "remove_startup",
+    "clutter", "similar_images", "cancel_similar", "set_low_disk_alert", "save_card", "thumbnails", "startup", "set_startup", "remove_startup",
 }
 
 REMINDER_UNIT = "reclaim-reminder"
@@ -293,6 +293,23 @@ class Api:
         if unknown:
             raise ValueError("refresh the list first")
         return self.trash(paths, kind="apps")
+
+    def save_card(self, data: str) -> dict:
+        """Save a share card (a PNG drawn by the page) to ~/Pictures and return its path."""
+        import base64
+        import re
+        m = re.fullmatch(r"data:image/png;base64,([A-Za-z0-9+/=]+)", data or "")
+        if not m or len(data) > 8_000_000:
+            raise ValueError("not a PNG image")
+        png = base64.b64decode(m.group(1))
+        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("not a PNG image")
+        folder = os.path.join(self.home, "Pictures")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, time.strftime("Reclaim-%Y-%m-%d-%H%M%S.png"))
+        with open(path, "wb") as f:
+            f.write(png)
+        return {"path": path}
 
     # ---- startup apps ---------------------------------------------------------------
 
