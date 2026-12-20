@@ -84,12 +84,14 @@ R.css = name => getComputedStyle(document.documentElement).getPropertyValue(name
 R.CATS = {
   'Old app versions': { key: 'apps', hex: '#7dd3fc', desc: 'Earlier versions of your snap apps. Snap keeps them after every update so it can roll back.' },
   'Unused packages': { key: 'packages', hex: '#c4b5fd', desc: 'Old kernels, packages nothing needs any more, installer files apt kept, and unused Flatpak runtimes.' },
-  'Logs & crash reports': { key: 'logs', hex: '#f9a8d4', desc: 'System log history and crash dumps. The newest logs are always kept for troubleshooting.' },
+  'Logs & crash reports': { key: 'logs', hex: '#f9a8d4', desc: 'System log history, old rotated logs and crash dumps. The newest logs are always kept for troubleshooting.' },
+  'Browser & app caches': { key: 'browsers', hex: '#fda4af', desc: 'Web caches from Firefox, Chrome and friends, plus caches of desktop apps like VS Code, Slack and Spotify. Logins, history and settings stay.' },
   'Developer caches': { key: 'caches', hex: '#5eead4', desc: 'Downloads and build caches from pip, npm, Cargo, Gradle and friends. They refill on their own when needed.' },
   'Project build folders': { key: 'projects', hex: '#fcd34d', desc: 'node_modules, Rust build output and Python environments. Projects you touched recently are left unticked.' },
   'Containers': { key: 'containers', hex: '#93c5fd', desc: 'Docker build cache, stopped containers and images nothing uses. Volumes with your data are never touched.' },
   'Android emulators': { key: 'emulators', hex: '#fdba74', desc: 'Android virtual devices and their disk images. Ones you used recently are left unticked.' },
-  'Trash & thumbnails': { key: 'personal', hex: '#cbd5e1', desc: 'Your Trash and the preview images the file manager keeps.' },
+  'Trash & thumbnails': { key: 'personal', hex: '#cbd5e1', desc: 'Your Trash (on every drive), installers left in Downloads, and the preview images the file manager keeps.' },
+  'Privacy': { key: 'privacy', hex: '#a5b4fc', desc: 'Browsing history, cookies and the recent files list. Never ticked for you: these are about privacy, not space.' },
 };
 R.cat = n => R.CATS[n] || { key: 'other', hex: '#94a3b8' };
 R.TYPES = {
@@ -162,7 +164,7 @@ R.confirm = ({ title, body = '', ok = 'Continue', danger = false, extra = '' }) 
   const d = R.dialog(`<div class="db"><h2>${R.esc(title)}</h2><div class="tx">${body}</div>${extra ? `<div style="margin-top:12px">${extra}</div>` : ''}</div>
     <div class="df"><button class="btn" data-r="0">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" data-r="1">${R.esc(ok)}</button></div>`,
   { onClose: () => resolve(false) });
-  R.$$('[data-r]', d.el).forEach(b => b.onclick = () => { const v = b.dataset.r === '1'; d.close(); resolve(v); });
+  R.$$('[data-r]', d.el).forEach(b => b.onclick = () => { resolve(b.dataset.r === '1'); d.close(); });
   setTimeout(() => R.$('[data-r="1"]', d.el).focus());
 });
 

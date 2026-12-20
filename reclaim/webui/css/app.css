@@ -179,6 +179,21 @@ input[type=range].rng::-webkit-slider-thumb { -webkit-appearance: none; width: 1
 .tag.review { background: rgba(252, 211, 77, .1); color: var(--c-review); }
 .tag.lock { background: rgba(196, 181, 253, .12); color: #c9b9fe; }
 .tag.keep { background: rgba(var(--accent-rgb), .13); color: var(--accent); }
+.tag.warn { background: rgba(251, 146, 60, .13); color: #fdba74; }
+[data-theme="light"] .tag.warn { color: #c2410c; }
+.tag.dim { background: var(--s2); color: var(--t3); }
+.dlg .warnrow { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; padding: 9px 11px; border-radius: 8px; background: rgba(251, 146, 60, .1); color: var(--t1); font-size: 12.5px; line-height: 1.45; }
+.dlg .warnrow svg { color: #fdba74; flex: none; margin-top: 1px; }
+.simgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.simcard { border: 1px solid var(--stroke); border-radius: 10px; overflow: hidden; background: var(--s1); cursor: default; position: relative; transition: border-color .15s, opacity .15s; }
+.simcard.del { border-color: rgba(251, 113, 133, .55); }
+.simcard.del .ph2 { opacity: .55; }
+.simcard .ph2 { height: 150px; display: grid; place-items: center; background: var(--s2); }
+.simcard .ph2 img { max-width: 100%; max-height: 150px; display: block; }
+.simcard .meta { padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.simcard .badge2 { position: absolute; top: 8px; left: 8px; }
+.simcard .ck { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.45); }
+.kindchips { display: flex; gap: 6px; flex-wrap: wrap; }
 .tag.del { background: rgba(251, 113, 133, .12); color: var(--c-danger); }
 [data-theme="light"] .tag.safe { color: #047857; } [data-theme="light"] .tag.review { color: #a16207; } [data-theme="light"] .tag.lock { color: #6d28d9; }
 .ico { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex: none; }

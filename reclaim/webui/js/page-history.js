@@ -20,7 +20,7 @@ R.pages.history = {
     const cl = h.cleanups.filter(c => c.t >= cut), snaps = h.snapshots.filter(s => s.t >= cut);
     const freed = cl.reduce((a, c) => a + c.freed, 0), last = h.snapshots[h.snapshots.length - 1], first = snaps[0];
     const delta = last && first ? last.free - first.free : 0;
-    const K = { cleanup: ['broom', 'Cleanup', '#c4f135'], large: ['large', 'Large files', '#f472b6'], duplicates: ['dupes', 'Duplicates', '#60a5fa'], storage: ['storage', 'Storage', '#a78bfa'], trash: ['trash', 'Trash', '#94a3b8'] };
+    const K = { cleanup: ['broom', 'Cleanup', '#c4f135'], large: ['large', 'Large files', '#f472b6'], duplicates: ['dupes', 'Duplicates', '#60a5fa'], storage: ['storage', 'Storage', '#a78bfa'], trash: ['trash', 'Trash', '#94a3b8'], apps: ['apps', 'Apps', '#7dd3fc'], similar: ['similar', 'Similar photos', '#6ee7b7'], clutter: ['clutter', 'Clutter', '#cbd5e1'], auto: ['sparkle', 'Automatic clean', '#5eead4'] };
     const k = n => { const p = R.fmt.parts(n); return `${p.v}<small>${p.u}</small>`; };
     body.innerHTML = `
       <div class="grid g4">

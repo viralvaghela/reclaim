@@ -76,7 +76,7 @@ def cmd_clean(args) -> int:
         if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
             print("Cancelled.")
             return 1
-    outcomes = engine.clean(items, args.home, dry_run=args.dry_run)
+    outcomes = engine.clean(items, args.home, dry_run=args.dry_run, check_guards=args.home is None)
     freed = 0
     for o in outcomes:
         if o.ok:
@@ -87,14 +87,37 @@ def cmd_clean(args) -> int:
     return 0 if all(o.ok for o in outcomes) else 1
 
 
+def auto_clean_items(items):
+    """What the scheduled clean may remove on its own: pre-selected SAFE items
+    that need no password and aren't blocked (a browser open, for example).
+    Never review items, project folders, personal files or system items."""
+    from .model import CAT_PERSONAL, CAT_PRIVACY
+    return [i for i in items if i.preselect and i.safety is Safety.SAFE and not i.needs_root and not i.blocked
+            and i.category not in (CAT_PERSONAL, CAT_PRIVACY) and i.action.kind in ("empty_dirs", "delete_paths")]
+
+
 def cmd_notify(args) -> int:
-    """Run by the weekly systemd timer: notify if enough can be freed safely. Never deletes."""
+    """Run by the weekly systemd timer. Notifies if enough can be freed safely.
+    Deletes nothing unless automatic cleaning is turned on in Settings, and then
+    only regenerated caches (see auto_clean_items)."""
     import os
     import subprocess
+    from . import history
     from . import settings as settings_mod
     home = os.path.abspath(args.home or os.path.expanduser("~"))
     s = settings_mod.load(home)
     res = engine.scan(args.home, sandbox=args.home is not None, settings=s)
+    if s.get("auto_clean") or getattr(args, "auto_clean", False):
+        todo = auto_clean_items(res.items)
+        outs = engine.clean(todo, home, check_guards=args.home is None)
+        freed = sum(o.item.size for o in outs if o.ok)
+        if freed:
+            history.add_cleanup(home, freed, [o.item.title for o in outs if o.ok], kind="auto")
+            print(f"Automatically cleaned {human(freed)}.")
+            _notify(f"Reclaim freed {human(freed)}", "Caches that rebuild themselves were cleaned automatically.",
+                    actions=False)
+        done = {o.item.id for o in outs if o.ok}
+        res.items = [i for i in res.items if i.id not in done]
     safe = sum(i.size for i in res.items if i.preselect)
     if safe < s["reminder_gb"] * 1e9:
         print(f"{human(safe)} can be freed safely; below the {s['reminder_gb']} GB threshold.")
@@ -113,6 +136,18 @@ def cmd_notify(args) -> int:
     return 0
 
 
+def _notify(title: str, body: str, actions: bool = True) -> str:
+    import subprocess
+    argv = ["notify-send", "-a", "Reclaim", "-i", "drive-harddisk"]
+    if actions:
+        argv += ["--action=open=Open Reclaim", "--wait"]
+    try:
+        p = subprocess.run(argv + [title, body], capture_output=True, text=True, timeout=3600)
+        return p.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="reclaim", description="Find and safely clean disk junk on Ubuntu.")
     ap.add_argument("--home", help="scan this folder instead of your home (test mode, skips system items)")
@@ -124,6 +159,7 @@ def main(argv=None) -> int:
     c.add_argument("--id", nargs="+", help="clean these item ids")
     c.add_argument("--dry-run", action="store_true")
     c.add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
-    sub.add_parser("notify", help="notify if enough can be freed (used by the weekly reminder)")
+    n = sub.add_parser("notify", help="notify if enough can be freed (used by the weekly reminder)")
+    n.add_argument("--auto-clean", action="store_true", help="also clean regenerated caches (as the setting does)")
     args = ap.parse_args(argv)
     return {"scan": cmd_scan, "clean": cmd_clean, "notify": cmd_notify}[args.cmd](args)

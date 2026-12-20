@@ -158,3 +158,47 @@ def empty_dir(path: str, home: str) -> None:
     with os.scandir(real) as it:
         for e in list(it):
             remove(e.path, home, min_depth=3)
+
+
+# ---- running apps ------------------------------------------------------------
+
+def running_processes() -> list[tuple[str, str]]:
+    """(name, executable path) of the current user's processes. The name is
+    /proc/PID/comm (at most 15 characters); the path may be empty."""
+    procs = []
+    uid = os.getuid()
+    try:
+        pids = [p for p in os.listdir("/proc") if p.isdigit()]
+    except OSError:
+        return procs
+    for pid in pids:
+        base = f"/proc/{pid}"
+        try:
+            if os.stat(base).st_uid != uid:
+                continue
+            with open(base + "/comm") as f:
+                comm = f.read().strip()
+        except OSError:
+            continue
+        try:
+            exe = os.readlink(base + "/exe")
+        except OSError:
+            exe = ""
+        procs.append((comm, exe.removesuffix(" (deleted)")))
+    return procs
+
+
+def guard_running(guard: dict | None, procs: list[tuple[str, str]] | None = None) -> bool:
+    """True if the app a guard describes is running. guard: {"names": [...]
+    (exact process or executable names), "exe": [...] (substrings of the
+    executable path)}."""
+    if not guard:
+        return False
+    names = {n.lower() for n in guard.get("names", [])}
+    exes = [e.lower() for e in guard.get("exe", [])]
+    for comm, exe in (running_processes() if procs is None else procs):
+        if comm.lower() in names or os.path.basename(exe).lower() in names:
+            return True
+        if exe and any(e in exe.lower() for e in exes):
+            return True
+    return False

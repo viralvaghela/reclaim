@@ -121,13 +121,17 @@
       { g: 'Actions', label: 'Clean everything marked safe', icon: 'broom', run: () => { R.go('clean'); R.pages.clean.cleanSafe && R.pages.clean.cleanSafe(); } },
       { g: 'Actions', label: 'Find duplicate files', icon: 'dupes', run: () => { R.go('files', { tab: 'dupes' }); R.pages.dupes.start(); } },
       { g: 'Actions', label: 'Find large files', icon: 'large', run: () => R.go('files', { tab: 'large' }) },
+      { g: 'Actions', label: 'Find similar photos', icon: 'similar', run: () => { R.go('files', { tab: 'similar' }); R.state.similar || R.pages.similar.start(); } },
+      { g: 'Actions', label: 'Find empty folders and broken shortcuts', icon: 'clutter', run: () => R.go('files', { tab: 'clutter' }) },
+      { g: 'Actions', label: 'Startup apps', icon: 'power', run: () => R.go('apps', { tab: 'startup' }) },
+      { g: 'Actions', label: 'Clear browsing history…', icon: 'privacy', run: () => R.go('clean', { cat: 'Privacy' }) },
       ...['dark', 'light', 'black', 'system'].map(t => ({ g: 'Appearance', label: `${t[0].toUpperCase() + t.slice(1)} theme`, icon: 'palette', run: async () => { R.state.settings = await R.rpc('set_settings', { values: { theme: t } }); R.applyTheme(); R.refresh(); } })),
     ];
     const draw = () => {
       const q = input.value.trim().toLowerCase();
       const items = (R.state.scan ? R.state.scan.items : []).map(i => ({ g: 'Cleanup items', label: i.title, icon: R.cat(i.category).key, r: R.fmt.size(i.size), hay: (i.title + ' ' + i.where + ' ' + i.category).toLowerCase(), run: () => R.go('clean', { cat: i.category, focus: i.id }) }));
       const files = (R.state.large ? R.state.large.files : []).map(f => ({ g: 'Large files', label: f.name, icon: f.type, r: R.fmt.size(f.size), hay: f.path.toLowerCase(), run: () => R.go('files', { tab: 'large', focus: f.path }) }));
-      const apps = (R.state.apps ? R.state.apps.apps : []).map(a => ({ g: 'Apps', label: a.name, icon: 'apps', r: R.fmt.size(a.size + a.data_size), hay: (a.name + ' ' + a.id).toLowerCase(), run: () => R.go('apps', { focus: a.id }) }));
+      const apps = (R.state.apps ? R.state.apps.apps : []).map(a => ({ g: 'Apps', label: a.name, icon: 'apps', r: R.fmt.size(a.size + a.data_size), hay: (a.name + ' ' + a.id).toLowerCase(), run: () => { R.pages.apps.kind = 'all'; R.go('apps', { focus: a.id }); } }));
       flat = (q ? [...actions.filter(a => a.label.toLowerCase().includes(q)), ...items.filter(i => i.hay.includes(q)), ...apps.filter(a => a.hay.includes(q)), ...files.filter(f => f.hay.includes(q))] : actions).slice(0, 60);
       k = Math.min(k, Math.max(0, flat.length - 1));
       let lastG = '';

@@ -192,7 +192,7 @@ window.R = window.R || {};
         if (p.reborn && this.t < p.reborn) return null;
         p.fly = Math.min(1, p.fly + (reduced ? 1 : .022));
         let [x, y, z] = base;
-        if (p.fly < 1) { const k = easeOut(p.fly); x = p.from[0] + (x - p.from[0]) * k; y = p.from[1] + (y - p.from[1]) * k; z = p.from[2] + (z - p.from[2]) * k; }
+        if (p.fly < 1 && p.from) { const k = easeOut(p.fly); x = p.from[0] + (x - p.from[0]) * k; y = p.from[1] + (y - p.from[1]) * k; z = p.from[2] + (z - p.from[2]) * k; }
         // pulled into the core
         let alphaBoost = 1;
         if (p.sucking) {

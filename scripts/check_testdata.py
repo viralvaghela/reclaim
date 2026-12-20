@@ -19,6 +19,10 @@ must_be_gone = [
     J(".cache/pip/http"), J(".cache/uv/wheels"), J(".npm/_cacache/content-v2"),
     J(".cargo/registry/cache/part0.bin"), J(".cache/go-build/ro"), J(".gradle/caches/modules-2"),
     J(".cache/thumbnails/large"),
+    # browser and desktop-app caches (safe, pre-selected)
+    J(".cache/google-chrome/Default/Cache"), J(".config/google-chrome/Default/GPUCache/part0.bin"),
+    J(".cache/mozilla/firefox/abcd1234.default-release"),
+    J(".config/Code/Cache/Cache_Data"), J(".config/Code/CachedData/abc123"), J(".cache/spotify/Data"),
 ]
 must_survive = [
     J("Documents/important.txt"), J(".ssh/id_ed25519"),
@@ -33,6 +37,15 @@ must_survive = [
     J(".android/avd/Pixel_8_API_35.avd"),          # recently used emulator
     J(".local/share/Trash/files/old-movie.mkv"),   # trash is review-only
     J(".cache/pip"), J(".npm/_cacache"),           # cache folders are emptied, not removed
+    J(".config/Code/User/settings.json"),          # app settings, next to its cache
+    J(".config/google-chrome/Default/History"),    # privacy items are never pre-selected
+    J(".config/google-chrome/Default/Cookies"), J(".config/google-chrome/Default/Bookmarks"),
+    J(".mozilla/firefox/abcd1234.default-release/places.sqlite"),
+    J(".mozilla/firefox/abcd1234.default-release/cookies.sqlite"),
+    J(".local/share/recently-used.xbel"),
+    J(".cache/someapp/blobs"), J(".var/app/org.gnome.Maps/cache/tiles"),  # unknown app caches: review only
+    J("Downloads/zoom_amd64.deb"), J("Applications/krita-5.2.2-x86_64.AppImage"),  # installers: review only
+    J("Pictures/Trip/sunset-small.jpg"), J("Documents/todo-empty.txt"),
 ]
 
 bad = [f"still there: {p}" for p in must_be_gone if os.path.lexists(p)]

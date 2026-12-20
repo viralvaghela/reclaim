@@ -5,6 +5,7 @@ from __future__ import annotations
 import glob
 import os
 import shutil
+import stat
 
 from .. import parsers as P
 from ..model import (CAT_APPS, CAT_LOGS, CAT_PACKAGES, Action, Item, Safety)
@@ -160,4 +161,89 @@ def scan_logs(ctx):
     return items, []
 
 
-SCANNERS = [scan_snaps, scan_flatpak, scan_apt, scan_logs]
+ROTATED_LOG_ROOT = "/var/log"
+COREDUMP_DIR = "/var/lib/systemd/coredump"
+
+
+def rotated_logs(root: str = ROTATED_LOG_ROOT) -> tuple[list[str], int, bool]:
+    """Old rotated/compressed log files under /var/log (not the journal).
+    Returns (paths, bytes, complete): complete is False if some folders couldn't be read."""
+    found, size, complete = [], 0, True
+    for dirpath, dirnames, files in os.walk(root, onerror=lambda e: None):
+        dirnames[:] = [d for d in dirnames if not (dirpath == root and d == "journal")]
+        for d in dirnames:
+            if not os.access(os.path.join(dirpath, d), os.R_OK | os.X_OK):
+                complete = False
+        for n in files:
+            if not P.is_rotated_log(n):
+                continue
+            p = os.path.join(dirpath, n)
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                found.append(p)
+                size += st.st_blocks * 512
+    return found, size, complete
+
+
+def scan_old_logs(ctx):
+    items = []
+    paths, size, complete = rotated_logs()
+    if paths:
+        items.append(Item(
+            id="rotated-logs", category=CAT_LOGS, title=f"Old rotated log files ({len(paths)}{'' if complete else '+'})",
+            size=size, safety=Safety.SAFE, preselect=True,
+            why="Older copies of text logs (syslog.1, auth.log.2.gz, …) that the system already rotated out. "
+                "Current logs are kept.",
+            restore="Can't be restored, but current logs are kept.", where=ROTATED_LOG_ROOT, location="/var/log",
+            action=Action("root", root_op={"op": "rotated_logs_clear"}),
+        ))
+    cores = []
+    try:
+        cores = [e for e in os.scandir(COREDUMP_DIR) if e.is_file(follow_symlinks=False)]
+    except OSError:
+        pass
+    if cores:
+        items.append(Item(
+            id="coredumps", category=CAT_LOGS, title=f"App crash dumps ({len(cores)})",
+            size=sum(e.stat(follow_symlinks=False).st_blocks * 512 for e in cores), safety=Safety.SAFE, preselect=True,
+            why="Memory snapshots systemd saved when programs crashed. Only useful to developers debugging a crash.",
+            restore="Not needed.", where=COREDUMP_DIR, location=COREDUMP_DIR,
+            action=Action("root", root_op={"op": "coredump_clear"}),
+        ))
+    return items, []
+
+
+def _conffile_sizes(pkgs: list[str]) -> int:
+    _, out, _ = run(["dpkg-query", "-W", "-f", "${Conffiles}\n", *pkgs])
+    total = 0
+    for line in out.splitlines():
+        p = line.split()
+        if p and p[0].startswith("/"):
+            try:
+                total += os.lstat(p[0]).st_blocks * 512
+            except OSError:
+                pass
+    return total
+
+
+def scan_residual(ctx):
+    if not shutil.which("dpkg-query"):
+        return [], []
+    _, out, _ = run(["dpkg-query", "-W", "-f", "${db:Status-Abbrev}\t${binary:Package}\n"])
+    pkgs = [p for p in P.parse_dpkg_residual(out) if P.residual_purgeable(p)]
+    if not pkgs:
+        return [], []
+    return [Item(
+        id="dpkg-residual", category=CAT_PACKAGES, title=f"Settings left by removed packages ({len(pkgs)})",
+        size=max(_conffile_sizes(pkgs), 4096 * len(pkgs)), safety=Safety.REVIEW, always_show=True,
+        why="System-wide config files of packages you removed (they show as 'rc' in dpkg). "
+            "apt keeps them in case you reinstall. Your personal settings at home aren't affected.",
+        restore="Reinstalling a package creates fresh default settings. Your old changes, if any, are lost.",
+        contents=pkgs, location="/etc", action=Action("root", root_op={"op": "dpkg_purge_rc", "packages": pkgs}),
+    )], []
+
+
+SCANNERS = [scan_snaps, scan_flatpak, scan_apt, scan_logs, scan_old_logs, scan_residual]

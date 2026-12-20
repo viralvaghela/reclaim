@@ -54,6 +54,33 @@ CACHES = [
      "Pretrained models downloaded by PyTorch.", "Downloaded again on next use."),
     ("playwright", ".cache/ms-playwright", "Playwright browsers", R,
      "Browser builds used for automated web testing.", "Run: npx playwright install"),
+    ("pnpm", ".local/share/pnpm/store", "pnpm store", S,
+     "JavaScript packages pnpm downloaded, shared between projects.",
+     "pnpm downloads them again on the next install. Projects need a fresh pnpm install."),
+    ("bun", ".bun/install/cache", "Bun cache", S,
+     "JavaScript packages Bun downloaded before.", "Bun downloads them again when needed."),
+    ("deno", ".cache/deno", "Deno cache", S,
+     "Remote modules and compiled code cached by Deno.", "Deno downloads them again when needed."),
+    ("poetry", ".cache/pypoetry", "Poetry cache", S,
+     "Python packages and metadata Poetry downloaded.", "Poetry downloads them again when needed."),
+    ("pipenv", ".cache/pipenv", "Pipenv cache", S,
+     "Python packages Pipenv downloaded.", "Pipenv downloads them again when needed."),
+    ("composer", ".cache/composer", "Composer cache", S,
+     "PHP packages Composer downloaded.", "Composer downloads them again when needed."),
+    ("sccache", ".cache/sccache", "sccache compiler cache", S,
+     "Cached Rust/C/C++ compilation results.", "Rebuilt automatically."),
+    ("bazel", ".cache/bazel", "Bazel output and cache", S,
+     "Build outputs and downloaded dependencies from Bazel.", "Rebuilt on the next bazel build (slower)."),
+    ("go-mod", "go/pkg/mod", "Go module cache", R,
+     "Source code of Go modules your projects depend on.", "Run go mod download, or just build: Go fetches them again."),
+    ("pub", ".pub-cache", "Dart / Flutter package cache", R,
+     "Packages downloaded by Dart and Flutter.", "Run flutter pub get (or dart pub get) in each project."),
+    ("ollama", ".ollama/models", "Ollama models", R,
+     "Local AI models you pulled with Ollama. Often many GB each.", "Run ollama pull <model> again (a large download)."),
+    ("lmstudio", ".lmstudio/models", "LM Studio models", R,
+     "Local AI models downloaded in LM Studio.", "Download them again in LM Studio (a large download)."),
+    ("vagrant", ".vagrant.d/boxes", "Vagrant boxes", R,
+     "Base images for Vagrant virtual machines.", "Vagrant downloads a box again when a project needs it."),
 ]
 
 
@@ -71,7 +98,43 @@ def scan_caches(ctx):
         )
     with ThreadPoolExecutor(max_workers=6) as ex:
         items = [i for i in ex.map(one, CACHES) if i]
+    items += _conda_items(home)
     return items, []
+
+
+CONDA_ROOTS = ("miniconda3", "anaconda3", "miniforge3", "mambaforge", ".conda")
+
+
+def _unshared_size(path: str) -> int:
+    """Bytes in files that aren't hard-linked elsewhere: conda links package
+    files into environments, so only these are freed by cleaning."""
+    total = 0
+    for dirpath, _dirs, files in os.walk(path):
+        for n in files:
+            try:
+                st = os.lstat(os.path.join(dirpath, n))
+            except OSError:
+                continue
+            if st.st_nlink == 1:
+                total += st.st_blocks * 512
+    return total
+
+
+def _conda_items(home: str) -> list[Item]:
+    items = []
+    for root in CONDA_ROOTS:
+        pkgs = os.path.join(home, root, "pkgs")
+        conda = os.path.join(home, root, "bin", "conda")
+        if not os.path.isdir(pkgs) or os.path.islink(pkgs) or not os.access(conda, os.X_OK):
+            continue
+        items.append(Item(
+            id=f"cache:conda:{root}", category=CAT_CACHES, title=f"Conda package cache ({root})",
+            size=_unshared_size(pkgs), safety=S, preselect=True,
+            why="Downloaded package archives and unpacked packages that no conda environment uses.",
+            restore="Conda downloads them again when an environment needs them.",
+            where=tilde(pkgs, home), action=Action("command", argv=[conda, "clean", "--all", "--yes"]),
+        ))
+    return items
 
 
 # ---- project build folders ----------------------------------------------------
@@ -273,7 +336,63 @@ def scan_personal(ctx):
             restore="The file manager recreates them as you browse.",
             where=tilde(thumbs, home), action=Action("empty_dirs", paths=[thumbs]),
         ))
+    if not ctx.sandbox:
+        items += _other_drive_trash(home)
+    items += _old_installers(home, ctx.stale_days)
     return items, []
+
+
+def _other_drive_trash(home: str) -> list[Item]:
+    """The Trash folders Files creates on other drives (<drive>/.Trash-<uid>)."""
+    from ..storage import disks
+    from ..userops import other_trash_dirs
+    items = []
+    mounted = {d["mount"]: d for d in disks(home) if not d["has_home"]}
+    for t in other_trash_dirs(list(mounted)):
+        d = mounted[os.path.dirname(t)]
+        parts = [os.path.join(t, p) for p in ("files", "info", "expunged") if os.path.isdir(os.path.join(t, p))]
+        size = sum(disk_usage(p) for p in parts)
+        if parts and size:
+            items.append(Item(
+                id=f"trash:{d['mount']}", category=CAT_PERSONAL, title=f"Trash on {d['label']}", size=size, safety=R,
+                why=f"Files you deleted from the drive {d['label']}. Each drive keeps its own Trash.",
+                restore="Can't be restored after emptying. Check the Trash in Files first.",
+                where=t, location=t, action=Action("other_trash", paths=parts),
+            ))
+    return items
+
+
+INSTALLER_EXTS = (".deb", ".rpm", ".appimage", ".run", ".flatpakref", ".snap", ".exe", ".msi", ".dmg", ".pkg")
+
+
+def _old_installers(home: str, stale_days: int) -> list[Item]:
+    """Installer files sitting in Downloads. Sent to the Trash, not deleted."""
+    dl = os.path.join(home, "Downloads")
+    found = []
+    try:
+        entries = list(os.scandir(dl))
+    except OSError:
+        return []
+    for e in entries:
+        if e.is_file(follow_symlinks=False) and e.name.lower().endswith(INSTALLER_EXTS):
+            try:
+                st = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            found.append((e.path, st.st_blocks * 512, max(st.st_mtime, st.st_atime)))
+    if not found:
+        return []
+    found.sort(key=lambda f: -f[1])
+    newest = max(f[2] for f in found)
+    return [Item(
+        id="installers", category=CAT_PERSONAL, title=f"Installers in Downloads ({len(found)})",
+        size=sum(f[1] for f in found), safety=R, preselect=False,
+        why="Setup files you downloaded (.deb, AppImage, .run, …). Once an app is installed the installer "
+            "isn't needed. AppImages are apps themselves: keep the ones you still run.",
+        restore="They go to the Trash, so you can restore them from Files until you empty it.",
+        where=f"{tilde(dl, home)} · newest opened {ago(newest)}",
+        contents=[os.path.basename(f[0]) for f in found], action=Action("trash_paths", paths=[f[0] for f in found]),
+    )]
 
 
 SCANNERS = [scan_caches, scan_projects, scan_docker, scan_android, scan_personal]

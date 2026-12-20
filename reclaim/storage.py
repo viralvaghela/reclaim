@@ -240,6 +240,20 @@ def find_duplicates(home: str, min_bytes: int, progress=lambda d: None, cancelle
         if scanned % 2000 == 0:
             progress({"phase": "listing", "files": scanned})
     candidates = [g for g in by_size.values() if len(g) > 1]
+    from .finders import load_cache, save_cache
+    cache, cache_dirty = load_cache(home, "file-hashes.json"), False
+
+    def full_hash(p, st):
+        nonlocal cache_dirty
+        key = [st.st_size, st.st_mtime_ns, st.st_ino]
+        c = cache.get(p)
+        if c and c[:3] == key:
+            return c[3]
+        h = _hash(p, False)
+        if h:
+            cache[p] = key + [h]
+            cache_dirty = True
+        return h
     total = sum(len(g) for g in candidates)
     done, last_emit = 0, 0.0
     groups = []
@@ -258,7 +272,7 @@ def find_duplicates(home: str, min_bytes: int, progress=lambda d: None, cancelle
                 continue
             full: dict[str, list] = defaultdict(list)
             for p, st in sub:
-                full[_hash(p, False)].append((p, st))
+                full[full_hash(p, st)].append((p, st))
             for fkey, same in full.items():
                 if fkey is None or len(same) < 2:
                     continue
@@ -270,6 +284,8 @@ def find_duplicates(home: str, min_bytes: int, progress=lambda d: None, cancelle
                     "files": [{"path": p, "dir": os.path.dirname(p), "mtime": st.st_mtime} for p, st in same],
                 })
     groups.sort(key=lambda g: -g["wasted"])
+    if cache_dirty:
+        save_cache(home, "file-hashes.json", {k: v for k, v in cache.items() if os.path.exists(k)})
     return {"groups": groups, "files_scanned": scanned, "wasted": sum(g["wasted"] for g in groups),
             "seconds": round(time.time() - t0, 1), "cancelled": cancelled()}
 

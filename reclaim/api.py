@@ -13,7 +13,7 @@ import socket
 import threading
 import time
 
-from . import __version__, apps as apps_mod, engine, history, settings as settings_mod, storage
+from . import __version__, apps as apps_mod, engine, finders, history, settings as settings_mod, storage
 from .model import Safety
 from .util import UnsafePath, disk_usage, run
 
@@ -21,6 +21,7 @@ EXPOSED = {
     "info", "get_settings", "set_settings", "disks", "scan", "clean", "ignore", "unignore",
     "storage", "large_files", "duplicates", "cancel_duplicates", "trash", "show_in_files",
     "history", "set_reminder", "apps", "uninstall_app", "remove_leftovers",
+    "clutter", "similar_images", "cancel_similar", "thumbnails", "startup", "set_startup", "remove_startup",
 }
 
 REMINDER_UNIT = "reclaim-reminder"
@@ -43,6 +44,8 @@ class Api:
         self.emit = emit
         self._items: dict = {}
         self._dup_cancel = threading.Event()
+        self._sim_cancel = threading.Event()
+        self._simulated: set[tuple[str, str]] = set()   # test mode: apps "uninstalled" this session
 
     # ---- basics ---------------------------------------------------------------
 
@@ -51,6 +54,7 @@ class Api:
             "version": __version__, "home": self.home, "sandbox": self.sandbox,
             "user": os.environ.get("USER", ""), "host": socket.gethostname(), "distro": _distro(),
             "reminder_available": not self.sandbox and shutil.which("systemctl") is not None,
+            "scan_steps": engine.scan_steps(self.sandbox),
         }
 
     def get_settings(self) -> dict:
@@ -86,7 +90,7 @@ class Api:
         items = [self._items[i] for i in ids if i in self._items]
         if not items:
             return {"outcomes": [], "freed": 0}
-        outcomes = engine.clean(items, self.home, on_outcome=lambda o: self.emit(
+        outcomes = engine.clean(items, self.home, check_guards=not self.sandbox, on_outcome=lambda o: self.emit(
             "clean-progress", {"id": o.item.id, "ok": o.ok, "message": o.message}))
         freed = sum(o.item.size for o in outcomes if o.ok)
         ok_titles = [o.item.title for o in outcomes if o.ok]
@@ -135,6 +139,32 @@ class Api:
         self._dup_cancel.set()
         return True
 
+    # ---- clutter & similar images ------------------------------------------------
+
+    def clutter(self) -> dict:
+        excludes = tuple(os.path.abspath(e) for e in self.get_settings()["excludes"])
+        ex = lambda p: any(p == e or p.startswith(e + os.sep) for e in excludes)  # noqa: E731
+        res = finders.find_clutter(self.home, excluded=ex)
+        self._clutter = {x["path"] for k in ("empty_dirs", "empty_files", "broken_links") for x in res[k]}
+        return res
+
+    def similar_images(self, similarity: str = "medium") -> dict:
+        self._sim_cancel.clear()
+        res = finders.find_similar_images(self.home, similarity, progress=lambda d: self.emit("sim-progress", d),
+                                          cancelled=self._sim_cancel.is_set)
+        self._similar = {f["path"] for g in res["groups"] for f in g["files"]}
+        return res
+
+    def cancel_similar(self) -> bool:
+        self._sim_cancel.set()
+        return True
+
+    def thumbnails(self, paths: list[str], size: int = 200) -> dict:
+        """Previews for images found by similar_images (only those)."""
+        known = getattr(self, "_similar", set())
+        size = max(48, min(int(size), 480))
+        return {p: finders.thumbnail(p, size) for p in paths[:60] if p in known}
+
     def trash(self, paths: list[str], kind: str = "trash") -> dict:
         results, freed, names = [], 0, []
         for p in paths:
@@ -147,7 +177,8 @@ class Api:
             except (OSError, ValueError, UnsafePath) as e:
                 results.append({"path": p, "ok": False, "message": str(e)})
         if names:
-            history.add_cleanup(self.home, freed, names, kind=kind if kind in ("large", "duplicates", "storage", "apps") else "trash")
+            history.add_cleanup(self.home, freed, names, kind=kind if kind in (
+                "large", "duplicates", "storage", "apps", "similar", "clutter") else "trash")
         return {"results": results, "moved": freed}
 
     def show_in_files(self, path: str) -> bool:
@@ -167,21 +198,36 @@ class Api:
     # ---- apps ---------------------------------------------------------------------
 
     def apps(self) -> dict:
-        snaps, flats = apps_mod.list_snaps(self.home), apps_mod.list_flatpaks(self.home)
-        self._apps = {(a["kind"], a["id"]): a for a in snaps + flats}
+        found = (apps_mod.list_snaps(self.home) + apps_mod.list_flatpaks(self.home)
+                 + apps_mod.list_apt_apps(self.home) + apps_mod.list_appimages(self.home))
+        found = [a for a in found if (a["kind"], a["id"]) not in self._simulated]
+        self._apps = {(a["kind"], a["id"]): a for a in found}
         left = apps_mod.leftovers(self.home, apps_mod.all_snap_names(), apps_mod.all_flatpak_ids())
         self._leftovers = {l["path"]: l for l in left}
-        return {"apps": sorted(snaps + flats, key=lambda a: -(a["size"] + a["data_size"])),
+        return {"apps": sorted(found, key=lambda a: -(a["size"] + a["data_size"])),
                 "leftovers": sorted(left, key=lambda l: -l["size"]), "can_uninstall": not self.sandbox,
                 "now": time.time()}
 
     def uninstall_app(self, kind: str, app_id: str, remove_data: bool = False) -> dict:
-        if self.sandbox:
-            raise ValueError("uninstalling is disabled in test mode")
         app = getattr(self, "_apps", {}).get((kind, app_id))
         if not app:
             raise ValueError("unknown app; refresh the list")
-        if kind == "snap":
+        if kind == "appimage":  # a file in your home folder: it goes to the Trash (allowed in test mode)
+            storage.trash(app["path"], self.home)
+            for f in app.get("integrations", []):
+                if os.path.isfile(f):
+                    storage.trash(f, self.home)
+            history.add_cleanup(self.home, app["size"], [app["name"]], kind="apps")
+            return {"freed": app["size"], "message": f"Moved {app['name']} to the Trash"}
+        if self.sandbox:
+            return self._simulate_uninstall(app)
+        if kind == "apt":
+            if app.get("protected"):
+                raise ValueError(app.get("protected_why") or "this app is part of the system")
+            out = engine._clean_root([_RootItem({"op": "apt_remove_app", "name": app_id})])[0]
+            if not out.ok:
+                raise RuntimeError(out.message)
+        elif kind == "snap":
             out = engine._clean_root([_RootItem({"op": "snap_remove_app", "name": app_id})])[0]
             if not out.ok:
                 raise RuntimeError(out.message)
@@ -199,12 +245,67 @@ class Api:
         history.add_cleanup(self.home, freed, [app["name"]], kind="apps")
         return {"freed": freed, "message": f"Removed {app['name']}{data_note}"}
 
+    def _simulate_uninstall(self, app: dict) -> dict:
+        """Test mode: the app list is the real system's, so nothing is removed.
+        Run the same checks a real uninstall would (apt's own dry run for apt
+        apps), then pretend it worked and hide the app until the next start."""
+        from . import helper, parsers as P
+        kind, app_id = app["kind"], app["id"]
+        try:
+            if kind == "apt":
+                if app.get("protected"):
+                    raise ValueError(app.get("protected_why") or "this app is part of the system")
+                if run(["dpkg", "--audit"])[1].strip():
+                    raise ValueError("a previous install didn't finish. Run 'sudo dpkg --configure -a' first.")
+                _, files, _ = run(["dpkg-query", "-L", app_id])
+                owns = any(f.startswith("/usr/share/applications/") and f.endswith(".desktop") for f in files.splitlines())
+                _, meta, _ = run(["dpkg-query", "-W", "-f", "${Priority}\t${Essential}", app_id])
+                meta = meta.split("\t")
+                rc, out, err = run(["apt-get", "-s", "remove", app_id], timeout=120)
+                if rc != 0:
+                    raise ValueError((err or out).strip()[-300:] or "apt's dry run failed")
+                helper.validate_apt_app_removal(app_id, P.parse_apt_simulation(out)["remove"], owns,
+                                                meta[0] if meta else "", meta[1] if len(meta) > 1 else "")
+            elif kind == "snap":
+                import glob
+                installed = run(["snap", "list", app_id])[0] == 0
+                helper.validate_snap_app_removal(app_id, installed, bool(glob.glob(
+                    f"/var/lib/snapd/desktop/applications/{app_id}_*.desktop")))
+            elif kind == "flatpak":
+                if run(["flatpak", "info", f"--{app['installation']}", app_id])[0] != 0:
+                    raise ValueError(f"{app_id} is not installed")
+            else:
+                raise ValueError("unknown app type")
+        except helper.Refused as e:
+            raise ValueError(f"Reclaim would refuse: {e}") from e
+        self._simulated.add((kind, app_id))
+        return {"freed": app["size"], "simulated": True,
+                "message": f"Simulated: {app['name']} would be uninstalled. Test mode, nothing was removed"}
+
     def remove_leftovers(self, paths: list[str]) -> dict:
         known = getattr(self, "_leftovers", {})
         unknown = [p for p in paths if p not in known]
         if unknown:
             raise ValueError("refresh the list first")
         return self.trash(paths, kind="apps")
+
+    # ---- startup apps ---------------------------------------------------------------
+
+    def startup(self) -> dict:
+        return {"entries": apps_mod.list_autostart(self.home)}
+
+    def set_startup(self, file: str, enabled: bool) -> dict:
+        apps_mod.set_autostart(self.home, file, bool(enabled))
+        return self.startup()
+
+    def remove_startup(self, file: str) -> dict:
+        """Remove one of your own startup entries (to the Trash). System entries can only be turned off."""
+        name = apps_mod._safe_name(file)
+        p = os.path.join(self.home, ".config", "autostart", name)
+        if not os.path.isfile(p) or os.path.isfile(os.path.join(apps_mod.SYSTEM_AUTOSTART, name)):
+            raise ValueError("only your own startup entries can be removed; turn system ones off instead")
+        storage.trash(p, self.home)
+        return self.startup()
 
     # ---- history & reminders ----------------------------------------------------
 

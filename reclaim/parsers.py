@@ -132,3 +132,45 @@ JOURNAL_SIZE_RE = re.compile(r"^\d{1,5}[KMG]$")
 def parse_journal_usage(out: str) -> int:
     m = re.search(r"take up ([\d.]+\s*[A-Za-z]+)", out)
     return parse_size(m.group(1)) if m else 0
+
+
+def parse_dpkg_residual(out: str) -> list[str]:
+    """Packages that were removed but left config files behind ("rc" state),
+    from: dpkg-query -W -f '${db:Status-Abbrev}\\t${binary:Package}\\n'"""
+    pkgs = []
+    for line in out.splitlines():
+        status, _, name = line.partition("\t")
+        if status.strip() == "rc" and PKG_RE.match(name.strip()):
+            pkgs.append(name.strip())
+    return pkgs
+
+
+# Rotated or compressed logs: syslog.1, auth.log.2.gz, dmesg.0, kern.log.old, Xorg.0.log.old
+ROTATED_LOG_RE = re.compile(r"(\.\d+(\.(gz|xz|zst|bz2))?|\.(gz|xz|zst|bz2)|\.old)$")
+
+
+def is_rotated_log(name: str) -> bool:
+    return bool(ROTATED_LOG_RE.search(name))
+
+
+def parse_apt_simulation(out: str) -> dict[str, list[str]]:
+    """'Remv pkg [...]' and 'Inst pkg ...' lines of apt-get -s."""
+    res: dict[str, list[str]] = {"remove": [], "install": []}
+    for line in out.splitlines():
+        p = line.split()
+        if len(p) >= 2 and p[0] in ("Remv", "Purg"):
+            res["remove"].append(p[1])
+        elif len(p) >= 2 and p[0] == "Inst":
+            res["install"].append(p[1])
+    return res
+
+
+# Leftover settings of these are never purged: their purge scripts can touch boot,
+# disk-unlock or network configuration that other installed packages still use.
+RESIDUAL_PROTECTED_PREFIXES = ("grub", "shim", "cryptsetup", "lvm2", "mdadm", "initramfs", "systemd",
+                               "network-manager", "netplan", "plymouth", "dracut", "zfs", "btrfs", "efibootmgr",
+                               "ubuntu-", "base-", "libc", "openssh", "sudo", "polkit", "dbus", "udev")
+
+
+def residual_purgeable(name: str) -> bool:
+    return not name.startswith(RESIDUAL_PROTECTED_PREFIXES)

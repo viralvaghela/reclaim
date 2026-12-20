@@ -38,17 +38,19 @@ R.pages.settings = {
         <div class="pr"><div class="tx"><div class="t">Ignore duplicates smaller than</div></div><button class="btn sm" id="s-dup">${s.dup_min_mb ? s.dup_min_mb + ' MB' : 'No minimum'}${R.icon('chevron', 's')}</button></div>
       </div>
 
-      <div class="pg-t">Reminders</div>
+      <div class="pg-t">Schedule</div>
       <div class="boxed">
         <div class="pr"><div class="tx"><div class="t">Weekly check</div><div class="d">${info.reminder_available ? 'Checks once a week in the background and notifies you. Never deletes anything on its own.' : 'Not available in test mode'}</div></div>
           <button class="sw ${s.reminder ? 'on' : ''}" id="s-rem" ${info.reminder_available ? '' : 'disabled'}></button></div>
         <div class="pr"><div class="tx"><div class="t">Notify when at least</div><div class="d">can be freed safely</div></div><button class="btn sm" id="s-gb">${s.reminder_gb} GB${R.icon('chevron', 's')}</button></div>
+        <div class="pr"><div class="tx"><div class="t">Clean caches automatically</div><div class="d">${info.reminder_available ? 'During the weekly check, empty caches that rebuild themselves (developer, browser and app caches, never while that browser or app is open). Nothing that needs your password, no project folders, no personal files.' : 'Not available in test mode'}</div></div>
+          <button class="sw ${s.auto_clean ? 'on' : ''}" id="s-auto" ${info.reminder_available ? '' : 'disabled'}></button></div>
       </div>
 
       <div class="pg-t">About</div>
       <div class="boxed">
         <div class="pr">${R.LOGO.replace('class="logo"', 'style="width:36px;height:36px;flex:none"')}<div class="tx"><div class="t">Reclaim ${R.esc(info.version)}</div><div class="d">Open source under the MIT licence · ${R.esc(info.distro)}${info.sandbox ? ' · <span style="color:var(--c-review)">test mode</span>' : ''}</div></div></div>
-        <div class="pr"><div class="tx"><div class="t">How Reclaim keeps you safe</div><div class="d" style="line-height:1.55">Files are only removed inside your home folder, never under .ssh, .gnupg or keyrings, never by following a shortcut, and never inside installed apps. Large files, duplicates and folders go to the Trash. System items go through a helper that can only do six fixed operations and checks each one first.</div></div></div>
+        <div class="pr"><div class="tx"><div class="t">How Reclaim keeps you safe</div><div class="d" style="line-height:1.55">Files are only removed inside your home folder, never under .ssh, .gnupg or keyrings, never by following a shortcut, and never inside installed apps. Large files, duplicates, similar photos, clutter and installers go to the Trash. Browser data is only touched while that browser is closed, and history is cleared without losing bookmarks. System items go through a helper that can only do a short list of fixed operations and checks each one against the live system first.</div></div></div>
         <div class="pr"><div class="tx"><div class="t">Keyboard shortcuts</div><div class="d">Ctrl K search · Ctrl R scan · Alt 1–5 switch tabs · Ctrl , settings · ↑↓ move · Space mark · Enter details · Ctrl A mark all</div></div></div>
       </div>
       <div style="height:20px"></div></div></div>`;
@@ -70,7 +72,15 @@ R.pages.settings = {
     R.$$('[data-rm]', root).forEach(b => b.onclick = async () => { await save({ excludes: s.excludes.filter((_, i) => i !== +b.dataset.rm) }); R.runScan(true); });
     R.$$('[data-un]', root).forEach(b => b.onclick = async () => { R.state.settings = await R.rpc('unignore', { item_id: s.ignored[+b.dataset.un] }); this.render(root); R.runScan(true); });
     R.$('#s-rem', root).onclick = async () => {
-      try { R.state.settings = await R.rpc('set_reminder', { enabled: !s.reminder }); R.toast(R.state.settings.reminder ? 'Weekly check is on' : 'Weekly check is off'); } catch (e) { R.toast(e.message, 'err'); }
+      try { R.state.settings = await R.rpc('set_reminder', { enabled: !s.reminder }); if (!R.state.settings.reminder && R.state.settings.auto_clean) R.state.settings = await R.rpc('set_settings', { values: { auto_clean: false } }); R.toast(R.state.settings.reminder ? 'Weekly check is on' : 'Weekly check is off'); } catch (e) { R.toast(e.message, 'err'); }
+      this.render(root);
+    };
+    R.$('#s-auto', root).onclick = async () => {
+      try {
+        if (!s.auto_clean && !s.reminder) R.state.settings = await R.rpc('set_reminder', { enabled: true });
+        R.state.settings = await R.rpc('set_settings', { values: { auto_clean: !s.auto_clean } });
+        R.toast(R.state.settings.auto_clean ? 'Caches will be cleaned automatically each week' : 'Automatic cleaning is off');
+      } catch (e) { R.toast(e.message, 'err'); }
       this.render(root);
     };
     R.$('#s-large', root).onclick = e => R.dropdown(e.currentTarget, [[50, '50 MB'], [100, '100 MB'], [250, '250 MB'], [500, '500 MB'], [1000, '1 GB']], s.large_min_mb, v => { R.state.large = null; save({ large_min_mb: v }); });

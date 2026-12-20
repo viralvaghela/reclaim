@@ -38,7 +38,7 @@ R.pages.clean = {
   },
   catByKey(key) { return Object.keys(R.CATS).find(c => R.CATS[c].key === key); },
   selectedItems() { return R.state.scan ? R.state.scan.items.filter(i => R.state.selected.has(i.id)) : []; },
-  stepList() { const sb = R.state.info.sandbox; return [...(sb ? [] : ['snaps', 'flatpak', 'apt', 'logs']), 'caches', 'projects', ...(sb ? [] : ['docker']), 'android', 'personal']; },
+  stepList() { return R.state.info.scan_steps || ['caches', 'projects', 'android', 'personal']; },
   feedPlanet() {
     if (!this.planet) return;
     this.planet.setProgress(1);
@@ -80,7 +80,7 @@ R.pages.clean = {
       html = `<div class="eyebrow"><span class="spin"></span>Scanning your system</div>
         <div class="big" id="cl-big">${Math.round(done.size / steps.length * 100)}<small>%</small></div>
         <div class="lead">Looking for old app versions, unused packages, caches and forgotten build folders.</div>
-        <div class="steps">${steps.map(s => `<span class="${done.has(s) ? 'done' : ''}" data-step="${s}">${s}</span>`).join('')}</div>`;
+        <div class="steps">${steps.map(s => `<span class="${done.has(s) ? 'done' : ''}" data-step="${s}">${s === 'residual' ? 'leftovers' : s.replace(/_/g, ' ')}</span>`).join('')}</div>`;
     } else if (this.phase === 'cleaning') {
       html = `<div class="eyebrow"><span class="spin"></span>Cleaning up</div><div class="big" id="cl-big">${k(this.remaining)}</div>
         <div class="lead" id="cl-lead">Removing ${this.cleaningCount} items…</div>`;
@@ -182,9 +182,10 @@ R.pages.clean = {
       return `<div class="li ${this.cur === i.id ? 'cur' : ''}" data-id="${R.esc(i.id)}" style="grid-template-columns:18px minmax(0,1fr) auto 88px">
         <button class="ck ${R.state.selected.has(i.id) ? 'on' : ''}" tabindex="-1"></button>
         <div class="col"><span class="t ell">${R.esc(i.title)}</span><span class="s2 ell">${R.esc(i.where || i.why)}</span></div>
-        <div class="row" style="gap:5px">${i.safety === 'review' ? '<span class="tag review">Review</span>' : '<span class="tag safe">Safe</span>'}${i.needs_root ? `<span class="tag lock" data-tip="Needs your password">${R.icon('lock', 's')}</span>` : ''}</div>
+        <div class="row" style="gap:5px">${i.blocked ? `<span class="tag warn" data-tip="${R.esc(i.blocked)}">${R.icon('warn', 's')}App open</span>` : ''}${i.warning ? `<span class="tag warn" data-tip="${R.esc(i.warning)}">${R.icon('warn', 's')}</span>` : ''}${i.safety === 'review' ? '<span class="tag review">Review</span>' : '<span class="tag safe">Safe</span>'}${i.needs_root ? `<span class="tag lock" data-tip="Needs your password">${R.icon('lock', 's')}</span>` : ''}</div>
         <div class="sz">${R.fmt.size(i.size)}</div>
         ${open ? `<div style="grid-column:2/-1;padding:4px 0 8px" class="dp">
+          ${i.blocked || i.warning ? `<div class="sec" style="margin-top:6px"><div class="tx" style="color:#fdba74">${R.esc(i.blocked || i.warning)}</div></div>` : ''}
           <div class="sec" style="margin-top:6px"><div class="lb">What it is</div><div class="tx">${R.esc(i.why)}</div></div>
           <div class="sec"><div class="lb">If you need it again</div><div class="tx">${R.esc(i.restore)}</div></div>
           ${i.action.paths[0] ? `<div class="sec"><div class="lb">Location</div>${i.action.paths.map(p => `<div class="path" data-tip="${R.esc(p)}">${R.esc(R.fmt.tilde(p))}</div>`).join('')}</div>` : ''}
@@ -248,10 +249,12 @@ R.pages.clean = {
     const total = its.reduce((a, i) => a + i.size, 0), byCat = {};
     its.forEach(i => byCat[i.category] = (byCat[i.category] || 0) + i.size);
     const root = its.filter(i => i.needs_root).length;
+    const warns = [...its.filter(i => i.warning).map(i => i.warning), ...its.filter(i => i.blocked).map(i => `${i.title}: ${i.blocked} It will be skipped.`)];
     const ok = await R.confirm({
       title: `Clean ${R.fmt.size(total)}?`, ok: 'Clean up',
       body: `${its.length} item${its.length > 1 ? 's' : ''} will be removed.${root ? ` ${root} ${root > 1 ? 'are system items' : 'is a system item'}, so you'll be asked for your password once.` : ''}`,
-      extra: Object.entries(byCat).map(([c, v]) => `<div class="sumrow"><span class="row"><i style="width:8px;height:8px;border-radius:50%;background:${R.cat(c).hex}"></i>${R.esc(c)}</span><b class="num">${R.fmt.size(v)}</b></div>`).join(''),
+      extra: Object.entries(byCat).map(([c, v]) => `<div class="sumrow"><span class="row"><i style="width:8px;height:8px;border-radius:50%;background:${R.cat(c).hex}"></i>${R.esc(c)}</span><b class="num">${R.fmt.size(v)}</b></div>`).join('')
+        + warns.map(w => `<div class="warnrow">${R.icon('warn', 's')}<span>${R.esc(w)}</span></div>`).join(''),
     });
     if (ok) this.run(its);
   },

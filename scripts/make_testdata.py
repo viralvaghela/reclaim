@@ -201,10 +201,137 @@ def build(home):
     blob_dir(os.path.join(home, ".var", "app", "org.example.OldEditor", "cache"), 6)
     age(os.path.join(home, ".var", "app", "org.example.OldEditor"), 140)
 
+    build_v2(home, rnd)
+
     # Trash and thumbnails
     write(os.path.join(home, ".local", "share", "Trash", "files", "old-movie.mkv"), 10 * MB)
     write(os.path.join(home, ".local", "share", "Trash", "info", "old-movie.mkv.trashinfo"), text="[Trash Info]\n")
     blob_dir(os.path.join(home, ".cache", "thumbnails", "large"), 2)
+
+
+def fake_places(path):
+    """A tiny Firefox history database: two visited pages, one of them bookmarked."""
+    import sqlite3
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    con = sqlite3.connect(path)
+    con.executescript("""
+      CREATE TABLE moz_origins (id INTEGER PRIMARY KEY, prefix TEXT, host TEXT, frecency INTEGER);
+      CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER,
+                               last_visit_date INTEGER, origin_id INTEGER);
+      CREATE TABLE moz_historyvisits (id INTEGER PRIMARY KEY, place_id INTEGER, visit_date INTEGER);
+      CREATE TABLE moz_bookmarks (id INTEGER PRIMARY KEY, type INTEGER, fk INTEGER, parent INTEGER, title TEXT);
+      CREATE TABLE moz_annos (id INTEGER PRIMARY KEY, place_id INTEGER, content TEXT);
+      CREATE TABLE moz_inputhistory (place_id INTEGER, input TEXT, use_count INTEGER);
+      INSERT INTO moz_origins VALUES (1, 'https://', 'ubuntu.com', 10), (2, 'https://', 'secret.example', 10);
+      INSERT INTO moz_places VALUES (1, 'https://ubuntu.com/', 'Ubuntu', 5, 1700000000000000, 1),
+                                    (2, 'https://secret.example/', 'Secret', 3, 1700000000000000, 2);
+      INSERT INTO moz_historyvisits VALUES (1, 1, 1700000000000000), (2, 2, 1700000000000000);
+      INSERT INTO moz_bookmarks VALUES (1, 1, 1, 0, 'Ubuntu');
+      INSERT INTO moz_annos VALUES (1, 2, 'download');
+      INSERT INTO moz_inputhistory VALUES (2, 'sec', 1);
+    """)
+    con.commit()
+    con.close()
+
+
+def fake_photo(path, w, h, seed, brightness=0, fmt="png"):
+    """A synthetic photo (smooth shapes plus grain) saved with GdkPixbuf."""
+    import math
+    import random
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf, GLib
+    rnd = random.Random(seed)
+    blobs = [(rnd.random(), rnd.random(), rnd.uniform(.1, .35), [rnd.randint(0, 255) for _ in range(3)]) for _ in range(6)]
+    grain = random.Random(seed * 7 + w)
+    buf = bytearray(w * h * 3)
+    for y in range(h):
+        for x in range(w):
+            u, v = x / w, y / h
+            c = [40 + 120 * v, 60 + 90 * u, 120 + 60 * math.sin(u * 3)]
+            for bx, by, r, col in blobs:
+                d = math.hypot(u - bx, v - by)
+                if d < r:
+                    k = 1 - d / r
+                    c = [c[i] * (1 - k) + col[i] * k for i in range(3)]
+            n = grain.randint(-14, 14)
+            i = (y * w + x) * 3
+            buf[i:i + 3] = bytes(max(0, min(255, int(ch + brightness + n))) for ch in c)
+    pb = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(buf)), GdkPixbuf.Colorspace.RGB, False, 8, w, h, w * 3)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if fmt == "jpeg":
+        pb.savev(path, "jpeg", ["quality"], ["92"])
+    else:
+        pb.savev(path, "png", [], [])
+
+
+def build_v2(home, rnd):
+    """Browsers, desktop-app caches, privacy files, clutter, similar photos,
+    AppImages and a startup entry."""
+    # Chrome: cache (safe, pre-selected) + history/cookies (privacy, never pre-selected)
+    prof = os.path.join(home, ".config", "google-chrome", "Default")
+    write(os.path.join(prof, "Preferences"), text="{}\n")
+    write(os.path.join(prof, "Bookmarks"), text='{"roots": {}}\n')
+    write(os.path.join(prof, "History"), 600 * 1024)
+    write(os.path.join(prof, "Cookies"), 200 * 1024)
+    blob_dir(os.path.join(prof, "GPUCache"), 2, files=2)
+    blob_dir(os.path.join(home, ".cache", "google-chrome", "Default", "Cache", "Cache_Data"), 9)
+    blob_dir(os.path.join(home, ".cache", "google-chrome", "Default", "Code Cache", "js"), 3)
+    # Firefox
+    ff = os.path.join(home, ".mozilla", "firefox", "abcd1234.default-release")
+    write(os.path.join(ff, "prefs.js"), text="// prefs\n")
+    fake_places(os.path.join(ff, "places.sqlite"))
+    write(os.path.join(ff, "cookies.sqlite"), 300 * 1024)
+    write(os.path.join(ff, "formhistory.sqlite"), 100 * 1024)
+    blob_dir(os.path.join(home, ".cache", "mozilla", "firefox", "abcd1234.default-release", "cache2", "entries"), 7)
+    # Electron app (VS Code): caches go, settings stay
+    code = os.path.join(home, ".config", "Code")
+    write(os.path.join(code, "User", "settings.json"), text='{"editor.fontSize": 14}\n')
+    blob_dir(os.path.join(code, "Cache", "Cache_Data"), 4)
+    blob_dir(os.path.join(code, "Code Cache", "js"), 2)
+    blob_dir(os.path.join(code, "GPUCache"), 1, files=1)
+    blob_dir(os.path.join(code, "CachedData", "abc123"), 3)
+    # Spotify (known app cache, safe) and an unknown app cache (review)
+    blob_dir(os.path.join(home, ".cache", "spotify", "Data"), 6)
+    blob_dir(os.path.join(home, ".cache", "someapp", "blobs"), 3)
+    blob_dir(os.path.join(home, ".var", "app", "org.gnome.Maps", "cache", "tiles"), 2)
+    write(os.path.join(home, ".var", "app", "org.gnome.Maps", "data", "places.json"), text="[]\n")
+    # Privacy: recent files list
+    write(os.path.join(home, ".local", "share", "recently-used.xbel"),
+          text='<?xml version="1.0"?>\n<xbel version="1.0"><bookmark href="file:///secret.pdf"/></xbel>\n')
+    # Installers in Downloads (review, go to the Trash) and an AppImage app with a menu entry
+    write(os.path.join(home, "Downloads", "zoom_amd64.deb"), 4 * MB)
+    age(os.path.join(home, "Downloads", "zoom_amd64.deb"), 90)
+    write(os.path.join(home, "Downloads", "Etcher-1.18.11-x86_64.AppImage"), 3 * MB)
+    krita = os.path.join(home, "Applications", "krita-5.2.2-x86_64.AppImage")
+    write(krita, 5 * MB)
+    os.chmod(krita, 0o755)
+    write(os.path.join(home, ".local", "share", "applications", "appimagekit-krita.desktop"),
+          text=f"[Desktop Entry]\nType=Application\nName=Krita\nComment=Digital painting\nExec={krita} %F\n")
+    # Startup apps: one of the user's own
+    write(os.path.join(home, ".config", "autostart", "fake-sync.desktop"),
+          text="[Desktop Entry]\nType=Application\nName=Fake Sync Client\nComment=Syncs files at login\nExec=fake-sync --tray\n")
+    # Clutter: empty folders (one nested), empty files, broken shortcuts
+    for d in ("Documents/old-project/drafts", "Pictures/Empty Album", "Downloads/unzipped/a/b/c"):
+        os.makedirs(os.path.join(home, d), exist_ok=True)
+    os.makedirs(os.path.join(home, "Templates"), exist_ok=True)
+    write(os.path.join(home, "Templates", "Empty Document"), text="")        # intentional: never listed
+    write(os.path.join(home, "Documents", "todo-empty.txt"), text="")
+    write(os.path.join(home, "Downloads", "download (1).part"), text="")
+    write(os.path.join(home, "code", "old-webapp", "src", "__init__.py"), text="")  # inside a project: never listed
+    age(os.path.join(home, "code", "old-webapp"), 120)
+    os.makedirs(os.path.join(home, "Desktop"), exist_ok=True)
+    os.symlink("/nonexistent/old-game/start.sh", os.path.join(home, "Desktop", "Old Game"))
+    os.makedirs(os.path.join(home, ".local", "bin"), exist_ok=True)
+    os.symlink("/opt/gone/tool", os.path.join(home, ".local", "bin", "oldtool"))
+    # Similar photos: an original, a smaller JPEG copy and a brightened edit; plus an unrelated photo
+    sim = os.path.join(home, "Pictures", "Trip")
+    fake_photo(os.path.join(sim, "sunset.png"), 480, 320, seed=7)
+    fake_photo(os.path.join(sim, "sunset-small.jpg"), 240, 160, seed=7, fmt="jpeg")
+    fake_photo(os.path.join(sim, "sunset-edited.jpg"), 480, 320, seed=7, brightness=18, fmt="jpeg")
+    fake_photo(os.path.join(sim, "forest.png"), 480, 320, seed=99)
+    fake_photo(os.path.join(home, "Pictures", "Phone", "IMG_2041.jpg"), 420, 300, seed=31, fmt="jpeg")
+    fake_photo(os.path.join(home, "Pictures", "Phone", "IMG_2041-1.jpg"), 420, 300, seed=31, brightness=-10, fmt="jpeg")
 
 
 def save_times(root, out):

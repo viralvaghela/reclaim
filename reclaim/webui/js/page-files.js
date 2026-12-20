@@ -276,9 +276,12 @@ R.pages.files = {
   render(root, opts = {}) {
     if (opts.tab) this.tab = opts.tab;
     const subs = { large: 'Big files in your home folder, and when you last opened them. Anything you remove goes to the Trash.',
-      dupes: 'Identical files stored more than once. Keep one copy and send the rest to the Trash.' };
+      dupes: 'Identical files stored more than once. Keep one copy and send the rest to the Trash.',
+      similar: 'Photos that look alike: resized copies, re-saved JPEGs, edits and burst shots.',
+      clutter: 'Empty folders, empty files and shortcuts that lead nowhere.' };
+    const tabs = [['large', 'Large files', 'large'], ['dupes', 'Duplicates', 'dupes'], ['similar', 'Similar photos', 'similar'], ['clutter', 'Clutter', 'clutter']];
     root.innerHTML = `<div class="ph"><div class="grow"><h1>Files</h1><div class="sub">${subs[this.tab]}</div></div>
-      <div class="seg" id="fl-tab"><button data-t="large" class="${this.tab === 'large' ? 'on' : ''}">${R.icon('large', 's')}Large files</button><button data-t="dupes" class="${this.tab === 'dupes' ? 'on' : ''}">${R.icon('dupes', 's')}Duplicates</button></div></div>
+      <div class="seg" id="fl-tab">${tabs.map(([t, l, ic]) => `<button data-t="${t}" class="${this.tab === t ? 'on' : ''}">${R.icon(ic, 's')}${l}</button>`).join('')}</div></div>
       <div id="fl-body" style="flex:1;display:flex;flex-direction:column;min-height:0"></div>`;
     R.$$('#fl-tab button', root).forEach(b => b.onclick = () => R.go('files', { tab: b.dataset.t }));
     R.pages[this.tab].render(R.$('#fl-body', root), opts);
